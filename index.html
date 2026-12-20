@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#181916">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'self'">
+  <meta name="referrer" content="no-referrer">
+  <title>RING</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="brand"><img src="./icon-192.png" alt="" width="34" height="34"><strong>RING</strong></div>
+    <button class="sync-status" id="status-link" type="button" aria-label="Open outbox">
+      <span class="indicator" aria-hidden="true"></span><span id="status-text">Opening storage…</span>
+    </button>
+  </header>
+  <main id="main">
+    <section id="view-door" class="view" aria-labelledby="door-title">
+      <div class="heading"><h1 id="door-title">DOOR</h1><time id="today"></time></div>
+      <form id="capture-form" class="panel composer">
+        <label class="sr-only" for="capture-body">Capture your thought</label>
+        <textarea id="capture-body" name="body" placeholder="What's on your mind?" rows="6" maxlength="64000"></textarea>
+        <label class="context-field"><span>Project / room</span><input id="capture-context" name="context" placeholder="Optional" maxlength="240" autocomplete="off"></label>
+        <div id="attachment-list" class="attachment-list" aria-live="polite"></div>
+        <div class="composer-footer">
+          <div class="capture-tools">
+            <input id="file-input" type="file" multiple hidden>
+            <button class="icon-button" id="attach" type="button" aria-label="Attach files" title="Attach files">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 12 5.6-5.6a3.2 3.2 0 0 1 4.5 4.5l-8.3 8.3a5 5 0 0 1-7.1-7.1l8-8" /></svg>
+            </button>
+            <button class="icon-button" id="record" type="button" aria-label="Record voice note" title="Record voice note">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-3 0h6"/></svg>
+            </button>
+            <span id="recording-state" class="muted" aria-live="polite"></span>
+          </div>
+          <button class="primary" id="capture-submit" type="submit">Capture <span aria-hidden="true">↗</span></button>
+        </div>
+      </form>
+      <div class="section-heading"><h2>Recent captures</h2><button class="text-button" data-go="outbox" type="button">Outbox <span aria-hidden="true">→</span></button></div>
+      <div id="recent-captures" class="list" aria-live="polite"></div>
+    </section>
+    <section id="view-tasks" class="view" aria-labelledby="tasks-title" hidden>
+      <div class="heading"><h1 id="tasks-title">To-Do</h1><button class="primary compact" id="new-task" type="button"><span aria-hidden="true">+</span> New task</button></div>
+      <div class="filters" role="group" aria-label="Filter tasks">
+        <button type="button" data-filter="open" aria-pressed="true">Open <span id="open-count"></span></button>
+        <button type="button" data-filter="done" aria-pressed="false">Done <span id="done-count"></span></button>
+        <button type="button" data-filter="all" aria-pressed="false">All</button>
+      </div>
+      <div id="tasks-list" class="list" aria-live="polite"></div>
+    </section>
+    <section id="view-memory" class="view" aria-labelledby="memory-title" hidden>
+      <div class="heading"><h1 id="memory-title">Memory</h1></div>
+      <form id="memory-form" class="panel composer">
+        <label class="sr-only" for="memory-body">What should RING remember?</label>
+        <textarea id="memory-body" name="body" placeholder="What should RING remember?" rows="6" maxlength="64000" required></textarea>
+        <label class="context-field"><span>Project / room</span><input name="context" placeholder="Optional" maxlength="240" autocomplete="off"></label>
+        <div class="composer-footer right"><button class="primary" type="submit">Remember <span aria-hidden="true">↗</span></button></div>
+      </form>
+      <div class="section-heading"><h2>Queued memories</h2></div>
+      <div id="memory-list" class="list" aria-live="polite"></div>
+    </section>
+    <section id="view-outbox" class="view" aria-labelledby="outbox-title" hidden>
+      <div class="heading"><h1 id="outbox-title">Outbox</h1><span id="queue-total" class="queue-number">0</span></div>
+      <div class="panel sync-panel">
+        <div><strong>On this device</strong><p>OneDrive is not connected yet. Changes will stay here until synchronization is enabled.</p></div>
+        <div class="storage-line"><span id="offline-status">Preparing offline access…</span><span id="persist-status">Storage not checked</span></div>
+        <button id="install" class="secondary" type="button" hidden>Install RING</button>
+        <p class="warning">Do not clear this app's storage before your changes are synchronized.</p>
+      </div>
+      <div id="outbox-list" class="list" aria-live="polite"></div>
+    </section>
+    <div class="toast" id="notice" role="status" aria-live="polite" hidden></div>
+  </main>
+  <nav class="tabbar" aria-label="RING workspace">
+    <button type="button" data-view="door" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 21h16M7 21V4l10-2v19M14 12h.01"/></svg><span>DOOR</span>
+    </button>
+    <button type="button" data-view="tasks">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8 12 3 3 5-6"/></svg><span>To-Do</span>
+    </button>
+    <button type="button" data-view="memory">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20v-7m0-6V4M6 9l3 2m6 0 3-2M6 17l3-2m6 0 3 2"/><circle cx="12" cy="10" r="3"/><circle cx="12" cy="4" r="1.5"/><circle cx="5" cy="8" r="1.5"/><circle cx="19" cy="8" r="1.5"/><circle cx="5" cy="18" r="1.5"/><circle cx="19" cy="18" r="1.5"/><circle cx="12" cy="20" r="1.5"/></svg><span>Memory</span>
+    </button>
+    <button type="button" data-view="outbox">
+      <span class="tab-symbol"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 13v7h16v-7M12 15V3m-5 5 5-5 5 5"/></svg><span id="nav-count" class="nav-count" hidden></span></span><span>Outbox</span>
+    </button>
+  </nav>
+  <dialog id="task-dialog" aria-labelledby="task-dialog-title">
+    <form id="task-form">
+      <div class="dialog-heading"><h2 id="task-dialog-title">New task</h2><button class="icon-button cancel-dialog" type="button" aria-label="Close">×</button></div>
+      <label class="field">Title<input name="title" maxlength="240" required autocomplete="off"></label>
+      <label class="field">Details<textarea name="details" rows="3" maxlength="16000"></textarea></label>
+      <label class="field">Project / room<input name="context" maxlength="240" placeholder="Optional" autocomplete="off"></label>
+      <div class="field-row">
+        <label class="field">Due date<input type="date" name="due"></label>
+        <label class="field">Status<select name="status"><option value="open">Open</option><option value="doing">Doing</option><option value="blocked">Blocked</option><option value="done">Done</option></select></label>
+      </div>
+      <p class="error" id="task-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="archive-task" class="text-button danger" type="button" hidden>Archive task</button><button class="secondary cancel-dialog" type="button">Cancel</button><button class="primary" type="submit">Save task</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

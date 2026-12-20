@@ -1,0 +1,312 @@
+import {openStore} from './store.mjs';
+import {attachmentRecords,describeOperation,limits} from './model.mjs';
+
+const $=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
+let store, tasks=[], outbox=[], selectedFiles=[], filter='open', editedTask=null, refreshGeneration=0;
+let toastTimer, installPrompt, persistenceRequested=false, mediaStream, recorder, recordingTimer, recordingStarting=false;
+const views=['door','tasks','memory','outbox'];
+const dateFormat=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
+const timeFormat=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const formatTime=value=>timeFormat.format(new Date(value));
+const sizeLabel=bytes=>bytes>=1024*1024?(bytes/(1024*1024)).toFixed(1)+' MB':Math.ceil(bytes/1024)+' KB';
+const broadcast=typeof BroadcastChannel==='function'?new BroadcastChannel('ring-mobile:'+new URL('.',location.href).pathname):null;
+let activeView='door';
+
+function notify(text,error=false){
+  const notice=$('notice');notice.textContent=text;notice.dataset.error=String(error);notice.hidden=false;
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>{notice.hidden=true;},error?6500:3600);
+}
+function fail(error){notify(error?.message||'Could not save this change.',true);}
+function requireStore(){if(!store)throw new Error('Local storage is not available yet.');return store;}
+
+function navigate(view,updateHash=true){
+  if(!views.includes(view))view='door';
+  activeView=view;
+  for(const name of views)$('view-'+name).hidden=name!==view;
+  for(const button of document.querySelectorAll('[data-view]')){
+    if(button.dataset.view===view)button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+  if(updateHash&&location.hash!=='#'+view)history.pushState(null,'','#'+view);
+  window.scrollTo({top:0,behavior:'instant'});
+}
+for(const button of document.querySelectorAll('[data-view],[data-go]'))
+  button.addEventListener('click',()=>navigate(button.dataset.view||button.dataset.go));
+$('status-link').addEventListener('click',()=>navigate('outbox'));
+window.addEventListener('hashchange',()=>navigate(location.hash.slice(1),false));
+document.querySelector('.skip').addEventListener('click',event=>{event.preventDefault();$('main').setAttribute('tabindex','-1');$('main').focus();});
+navigate(location.hash.slice(1),false);
+$('today').textContent=new Intl.DateTimeFormat(undefined,{weekday:'short',month:'short',day:'numeric'}).format(new Date());
+
+function updateStatus(){
+  const status=$('status-link');
+  status.dataset.offline=String(!navigator.onLine);
+  $('status-text').textContent=store?(navigator.onLine?'On device':'Offline')+' · '+outbox.length+' queued':'Opening storage…';
+  $('queue-total').textContent=String(outbox.length);
+  $('nav-count').textContent=outbox.length>99?'99+':String(outbox.length);
+  $('nav-count').hidden=outbox.length===0;
+}
+window.addEventListener('online',updateStatus);
+window.addEventListener('offline',updateStatus);
+
+function empty(text){return el('div','empty',text);}
+function downloadAttachment(id){
+  void (async()=>{
+    const attachment=await requireStore().getAttachment(id);
+    if(!attachment?.blob)throw new Error('This attachment is not available on this device.');
+    const url=URL.createObjectURL(attachment.blob),a=document.createElement('a');
+    a.href=url;a.download=attachment.name;a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  })().catch(fail);
+}
+
+function renderOperation(op,compact=false){
+  const {label,text}=describeOperation(op);
+  const item=el('article','entry'),meta=el('div','entry-meta');
+  meta.append(el('strong','',label),el('time','',formatTime(op.occurred_at)));
+  item.append(meta);
+  const limit=compact?150:360;
+  item.append(el('p','entry-text',text.length>limit?text.slice(0,limit)+'…':text));
+  if(!compact&&text.length>limit){
+    const details=el('details','entry-context'),summary=el('summary','','Full text');
+    details.append(summary,el('p','entry-text',text));item.append(details);
+  }
+  if(op.payload.context)item.append(el('p','entry-context',op.payload.context));
+  if(op.payload.attachments?.length){
+    const attachments=el('div','entry-attachments');
+    for(const file of op.payload.attachments){
+      const button=el('button','',file.name+' · '+sizeLabel(file.bytes));
+      button.type='button';button.title='Download '+file.name;button.addEventListener('click',()=>downloadAttachment(file.id));
+      attachments.append(button);
+    }
+    item.append(attachments);
+  }
+  return item;
+}
+
+function renderOutbox(){
+  const recent=outbox.filter(op=>op.kind==='capture').slice(-3).reverse();
+  $('recent-captures').replaceChildren(...(recent.length?recent.map(op=>renderOperation(op,true)):[empty('No captures yet.')]));
+  const memories=outbox.filter(op=>op.kind==='remember').slice().reverse();
+  $('memory-list').replaceChildren(...(memories.length?memories.map(op=>renderOperation(op,true)):[empty('Nothing queued yet.')]));
+  $('outbox-list').replaceChildren(...(outbox.length?outbox.slice().reverse().map(op=>renderOperation(op)):[empty('Your outbox is empty.')]));
+  updateStatus();
+}
+
+function renderTasks(){
+  const open=tasks.filter(task=>task.status!=='done').length,done=tasks.length-open;
+  $('open-count').textContent=String(open);$('done-count').textContent=String(done);
+  const relevant=tasks.filter(task=>filter==='all'||(filter==='done'?task.status==='done':task.status!=='done'));
+  $('tasks-list').replaceChildren(...(relevant.length?relevant.map(task=>{
+    const row=el('article','entry task-row');
+    const check=el('button','task-check');check.type='button';check.dataset.status=task.status;
+    check.setAttribute('aria-label',task.status==='done'?'Reopen '+task.title:'Complete '+task.title);
+    const circle=el('span','',task.status==='done'?'✓':'');circle.setAttribute('aria-hidden','true');check.append(circle);
+    check.addEventListener('click',async()=>{
+      check.disabled=true;
+      try{
+        await requireStore().updateTask(task.id,{status:task.status==='done'?'open':'done'},task.last_op_id);
+        await changed('Task updated.');
+      }catch(error){fail(error);await refresh().catch(()=>{});}
+      finally{check.disabled=false;}
+    });
+    const edit=el('button','task-main');edit.type='button';
+    edit.append(el('span','task-title'+(task.status==='done'?' complete':''),task.title));
+    const details=[task.due?'Due '+dateFormat.format(new Date(task.due+'T12:00:00')):'',task.context,
+      task.status==='doing'?'Doing':task.status==='blocked'?'Blocked':''].filter(Boolean);
+    if(details.length)edit.append(el('span','task-subtitle',details.join(' · ')));
+    edit.addEventListener('click',()=>openTask(task));
+    const arrow=el('span','task-open','›');arrow.setAttribute('aria-hidden','true');
+    row.append(check,edit,arrow);return row;
+  }):[empty(filter==='done'?'No completed tasks.':'No tasks here yet.')]));
+}
+for(const button of document.querySelectorAll('[data-filter]'))button.addEventListener('click',()=>{
+  filter=button.dataset.filter;
+  for(const peer of document.querySelectorAll('[data-filter]'))peer.setAttribute('aria-pressed',String(peer===button));
+  renderTasks();
+});
+
+async function refresh(){
+  const generation=++refreshGeneration;
+  const [nextTasks,nextOutbox]=await Promise.all([requireStore().listTasks(),requireStore().listOutbox()]);
+  if(generation!==refreshGeneration)return;
+  tasks=nextTasks;outbox=nextOutbox;renderTasks();renderOutbox();
+}
+
+async function checkPersistence(request=false){
+  if(!navigator.storage?.persisted){$('persist-status').textContent='Storage permission unavailable';return;}
+  try{
+    let persisted=await navigator.storage.persisted();
+    if(request&&!persisted&&navigator.storage.persist&&!persistenceRequested){
+      persistenceRequested=true;persisted=await navigator.storage.persist();
+    }
+    $('persist-status').textContent=persisted?'Persistent storage granted':'Browser-managed storage';
+  }catch{$('persist-status').textContent='Browser-managed storage';}
+}
+
+async function changed(message){
+  // A commit is already complete before reporting success. A failed refresh
+  // must not turn a successful save into an apparent failure/duplicate.
+  notify(message);broadcast?.postMessage('changed');void checkPersistence(true);
+  try{await refresh();}catch{notify('Saved locally. Reopen RING to refresh the view.',true);}
+}
+broadcast?.addEventListener('message',()=>{if(store)void refresh().catch(fail);});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&store)void refresh().catch(fail);});
+
+function setBusy(form,busy){
+  if(busy){
+    if(form.dataset.busy==='true')return false;
+    form.dataset.busy='true';
+    for(const item of form.querySelectorAll('button,input,textarea,select')){
+      if(!item.disabled){item.dataset.busyDisabled='true';item.disabled=true;}
+    }
+  }else{
+    form.dataset.busy='false';
+    for(const item of form.querySelectorAll('[data-busy-disabled]')){item.disabled=false;delete item.dataset.busyDisabled;}
+  }
+  return true;
+}
+
+function renderFiles(){
+  $('attachment-list').replaceChildren(...selectedFiles.map((file,index)=>{
+    const chip=el('div','attachment-chip'),name=el('span','',file.name+' · '+sizeLabel(file.size)),remove=el('button','','×');
+    name.title=file.name;remove.type='button';remove.setAttribute('aria-label','Remove '+file.name);
+    remove.addEventListener('click',()=>{if($('capture-form').dataset.busy==='true')return;selectedFiles.splice(index,1);renderFiles();});
+    chip.append(name,remove);return chip;
+  }));
+}
+function addFiles(incoming){
+  if($('capture-form').dataset.busy==='true')return;
+  const next=selectedFiles.concat([...incoming]);
+  try{attachmentRecords(next,()=> 'validation');selectedFiles=next;renderFiles();}
+  catch(error){fail(error);}
+}
+$('attach').addEventListener('click',()=>$('file-input').click());
+$('file-input').addEventListener('change',event=>{addFiles(event.target.files);event.target.value='';});
+$('capture-form').addEventListener('paste',event=>{
+  const files=Array.from(event.clipboardData?.files||[]);
+  if(!files.length)return;
+  event.preventDefault();addFiles(files);
+  const text=event.clipboardData.getData('text/plain');
+  if(text&&event.target===$('capture-body')){
+    const input=$('capture-body');input.setRangeText(text,input.selectionStart,input.selectionEnd,'end');
+  }
+});
+
+function stopRecording(){
+  clearTimeout(recordingTimer);
+  if(recorder&&recorder.state!=='inactive')recorder.stop();
+}
+function releaseMic(){
+  clearTimeout(recordingTimer);mediaStream?.getTracks().forEach(track=>track.stop());
+  mediaStream=null;recorder=null;recordingStarting=false;
+  $('record').classList.remove('recording');$('record').setAttribute('aria-label','Record voice note');
+  $('recording-state').textContent='';$('capture-submit').disabled=false;
+}
+$('record').addEventListener('click',async()=>{
+  if(recorder){stopRecording();return;}
+  if(recordingStarting)return;
+  if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder!=='function'){
+    notify('Voice recording is unavailable. You can use Android keyboard dictation.',true);return;
+  }
+  if(selectedFiles.length>=limits.files){notify('Remove an attachment before recording.',true);return;}
+  recordingStarting=true;$('capture-submit').disabled=true;$('recording-state').textContent='Opening mic…';
+  try{
+    mediaStream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const chunks=[];let total=0;
+    const capture=new MediaRecorder(mediaStream);recorder=capture;
+    capture.ondataavailable=event=>{
+      if(event.data.size){chunks.push(event.data);total+=event.data.size;}
+      if(total>=limits.fileBytes-512*1024)stopRecording();
+    };
+    capture.onerror=()=>{releaseMic();notify('Audio recording failed.',true);};
+    capture.onstop=()=>{
+      const type=capture.mimeType||chunks[0]?.type||'audio/webm';
+      const extension=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';
+      if(chunks.length)addFiles([new File(chunks,'voice-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+extension,{type})]);
+      releaseMic();
+    };
+    capture.start(500);
+    $('record').classList.add('recording');$('record').setAttribute('aria-label','Stop voice recording');
+    $('recording-state').textContent='Recording…';
+    recordingTimer=setTimeout(stopRecording,120000);
+  }catch{releaseMic();notify('Microphone access unavailable. Use Android keyboard dictation instead.',true);}
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&recorder)stopRecording();});
+window.addEventListener('pagehide',()=>{mediaStream?.getTracks().forEach(track=>track.stop());});
+
+$('capture-form').addEventListener('submit',async event=>{
+  event.preventDefault();const form=event.currentTarget;
+  if(recorder||recordingStarting){notify('Stop recording before saving.',true);return;}
+  const body=$('capture-body').value,context=$('capture-context').value,files=selectedFiles.slice();
+  if(!setBusy(form,true))return;
+  try{
+    await requireStore().saveCapture({body,context,files});
+    form.reset();selectedFiles=[];renderFiles();await changed('Captured on this device.');
+  }catch(error){fail(error);}
+  finally{setBusy(form,false);}
+});
+$('memory-form').addEventListener('submit',async event=>{
+  event.preventDefault();const form=event.currentTarget;
+  const fields=Object.fromEntries(new FormData(form));
+  if(!setBusy(form,true))return;
+  try{await requireStore().remember(fields);form.reset();await changed('Memory queued on this device.');}
+  catch(error){fail(error);}finally{setBusy(form,false);}
+});
+
+function openTask(task=null){
+  if(!store){notify('Local storage is not ready.',true);return;}
+  const dialog=$('task-dialog'),form=$('task-form');
+  editedTask=task;form.reset();$('task-error').hidden=true;
+  $('task-dialog-title').textContent=task?'Edit task':'New task';
+  $('archive-task').hidden=!task;
+  for(const field of ['title','details','context','due','status'])form.elements.namedItem(field).value=task?.[field]??(field==='status'?'open':'');
+  if(!dialog.open)dialog.showModal();
+}
+$('new-task').addEventListener('click',()=>openTask());
+for(const button of document.querySelectorAll('.cancel-dialog'))button.addEventListener('click',()=>$('task-dialog').close());
+$('task-dialog').addEventListener('cancel',event=>{if($('task-form').dataset.busy==='true')event.preventDefault();});
+$('task-form').addEventListener('submit',async event=>{
+  event.preventDefault();const form=event.currentTarget,fields=Object.fromEntries(new FormData(form)),current=editedTask;
+  if(!setBusy(form,true))return;
+  $('task-error').hidden=true;
+  try{
+    if(current)await requireStore().updateTask(current.id,fields,current.last_op_id);
+    else await requireStore().createTask(fields);
+    $('task-dialog').close();await changed(current?'Task updated.':'Task queued on this device.');
+  }catch(error){$('task-error').textContent=error.message;$('task-error').hidden=false;}
+  finally{setBusy(form,false);}
+});
+$('archive-task').addEventListener('click',async()=>{
+  const current=editedTask;
+  if(!current||!confirm('Archive this task?')||!setBusy($('task-form'),true))return;
+  try{await requireStore().archiveTask(current.id,current.last_op_id);$('task-dialog').close();await changed('Task archived.');}
+  catch(error){$('task-error').textContent=error.message;$('task-error').hidden=false;}
+  finally{setBusy($('task-form'),false);}
+});
+
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;$('install').hidden=false;});
+$('install').addEventListener('click',async()=>{
+  if(!installPrompt)return;
+  try{await installPrompt.prompt();}
+  catch{notify('Use the browser menu to install RING.',true);}
+  finally{installPrompt=null;$('install').hidden=true;}
+});
+window.addEventListener('appinstalled',()=>{$('install').hidden=true;void checkPersistence(true);});
+
+async function boot(){
+  try{
+    store=await openStore();await refresh();document.documentElement.dataset.ready='true';
+    void checkPersistence();
+  }catch(error){
+    $('status-link').dataset.error='true';$('status-text').textContent='Storage unavailable';
+    fail(error);document.documentElement.dataset.ready='error';
+  }
+  try{
+    if(!('serviceWorker' in navigator))throw new Error('Offline shell unavailable.');
+    await navigator.serviceWorker.register('./sw.js');
+    await navigator.serviceWorker.ready;$('offline-status').textContent='Offline access ready';
+  }catch{$('offline-status').textContent='Offline app not ready';}
+}
+void boot();

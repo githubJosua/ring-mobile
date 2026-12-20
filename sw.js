@@ -1,0 +1,31 @@
+// Cache only the public app shell. Never cache account responses or vault data.
+const scope=self.registration.scope;
+const prefix='ring-mobile-shell:'+scope+':';
+const cacheName=prefix+'v1';
+const assets=['index.html','style.css','app.mjs','model.mjs','store.mjs','manifest.webmanifest','icon-192.png','icon-512.png']
+  .map(file=>new URL(file,scope).href);
+const shell=assets[0];
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+  const cache=await caches.open(cacheName);
+  await cache.addAll(assets);
+  await self.skipWaiting();
+})()));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+  for(const name of await caches.keys())if(name.startsWith(prefix)&&name!==cacheName)await caches.delete(name);
+  await self.clients.claim();
+})()));
+self.addEventListener('fetch',event=>{
+  if(event.request.method!=='GET')return;
+  const url=new URL(event.request.url);
+  if(event.request.mode==='navigate'&&url.href.startsWith(scope)){
+    event.respondWith((async()=>{
+      const cache=await caches.open(cacheName);
+      return await cache.match(shell)||fetch(event.request);
+    })());
+  }else if(assets.includes(url.href)){
+    event.respondWith((async()=>{
+      const cache=await caches.open(cacheName);
+      return await cache.match(url.href)||fetch(event.request);
+    })());
+  }
+});
