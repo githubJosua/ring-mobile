@@ -249,10 +249,22 @@ $('capture-form').addEventListener('submit',async event=>{
 });
 $('memory-form').addEventListener('submit',async event=>{
   event.preventDefault();const form=event.currentTarget;
-  const fields=Object.fromEntries(new FormData(form));
+  const fields={body:$('memory-body').value,context:form.elements.namedItem('context').value};
   if(!setBusy(form,true))return;
-  try{await requireStore().remember(fields);form.reset();await changed('Memory queued on this device.');}
-  catch(error){fail(error);}finally{setBusy(form,false);}
+  const button=form.querySelector('button[type=submit]'),label=button.firstChild,normalLabel=label.textContent;
+  label.textContent='Saving… ';form.setAttribute('aria-busy','true');
+  let operation;
+  try{operation=await requireStore().remember(fields);form.reset();}
+  catch(error){fail(error);}
+  finally{label.textContent=normalLabel;form.removeAttribute('aria-busy');setBusy(form,false);}
+  if(!operation)return;
+  // The strict IndexedDB transaction has committed. Show its result directly,
+  // without blocking the composer on a second read of the task and outbox DBs.
+  // Invalidate earlier reads so they cannot temporarily hide the new memory.
+  ++refreshGeneration;
+  outbox=[...outbox.filter(op=>op.op_id!==operation.op_id),operation].sort((a,b)=>a.sequence-b.sequence);
+  renderOutbox();
+  void changed('Memory queued on this device.');
 });
 
 function openTask(task=null){
