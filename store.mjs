@@ -1,4 +1,5 @@
 import {schemaVersion,normalizeTask,attachmentRecords,capturePayload,memoryPayload,taskOrder} from './model.mjs';
+import {validateStoredPairing} from './sync-protocol.mjs';
 
 const request=req=>new Promise((resolve,reject)=>{
   req.onsuccess=()=>resolve(req.result);
@@ -115,6 +116,16 @@ export async function openStore({name=databaseName(),factory=globalThis.indexedD
   const listOutbox=()=>transaction(['outbox'],'readonly',async tx=>(await request(tx.objectStore('outbox').index('sequence').getAll()))
     .filter(op=>op.state==='pending'));
   const getAttachment=id=>transaction(['attachments'],'readonly',tx=>request(tx.objectStore('attachments').get(id)));
+  const getPairing=()=>transaction(['meta'],'readonly',async tx=>{
+    const record=await request(tx.objectStore('meta').get('sync-pairing'));
+    return record?validateStoredPairing(record.value):null;
+  });
+  const savePairing=pair=>transaction(['meta'],'readwrite',async tx=>{
+    validateStoredPairing(pair);const meta=tx.objectStore('meta'),previous=await request(meta.get('sync-pairing'));
+    if(previous)throw new Error('A pairing is already saved. Reopen RING to use it.');
+    await request(meta.add({key:'sync-pairing',value:pair}));return pair;
+  });
+  const forgetPairing=()=>transaction(['meta'],'readwrite',tx=>request(tx.objectStore('meta').delete('sync-pairing')));
   async function acceptOperation(id,deviceId){
     return transaction(['outbox'],'readwrite',async tx=>{
       const box=tx.objectStore('outbox'),op=await request(box.get(id));
@@ -127,5 +138,5 @@ export async function openStore({name=databaseName(),factory=globalThis.indexedD
     });
   }
   return {saveCapture,remember,createTask,updateTask:(id,fields,expectedOp)=>changeTask(id,fields,expectedOp),
-    archiveTask:(id,expectedOp)=>changeTask(id,{},expectedOp,true),listTasks,listOutbox,getAttachment,acceptOperation,close:()=>db.close()};
+    archiveTask:(id,expectedOp)=>changeTask(id,{},expectedOp,true),listTasks,listOutbox,getAttachment,acceptOperation,getPairing,savePairing,forgetPairing,close:()=>db.close()};
 }

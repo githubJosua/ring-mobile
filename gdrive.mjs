@@ -1,5 +1,5 @@
 // Google Drive pilot: per-file OAuth, no refresh token or secret in the browser.
-import {base64url,mailboxName,parsePairing,sealIntent,openIntent,intentDigest,validateIntent,verifyReceipt} from './sync-protocol.mjs';
+import {base64url,mailboxName,parsePairing,validateStoredPairing,sealIntent,openIntent,intentDigest,validateIntent,verifyReceipt} from './sync-protocol.mjs';
 const scope='https://www.googleapis.com/auth/drive.file';
 const api='https://www.googleapis.com/drive/v3/files';
 const uploadApi='https://www.googleapis.com/upload/drive/v3/files';
@@ -58,7 +58,7 @@ async function createFile(name,envelope){
 // The desktop replaces the contents of an existing file with a signed receipt.
 // Never upload over a pre-existing file; the receipt stays visible to drive.file.
 export async function syncWithTransport(store,token,transport){
-  const pair=parsePairing(token),ops=await store.listOutbox();let sent=0,accepted=0,waiting=0;
+  const pair=typeof token==='string'?parsePairing(token):validateStoredPairing(token),ops=await store.listOutbox();let sent=0,accepted=0,waiting=0;
   for(const op of ops){
     const attachments=[];for(const meta of op.payload.attachments??[]){const local=await store.getAttachment(meta.id);if(!local?.blob)throw new Error('A queued attachment is missing.');attachments.push({id:meta.id,data:base64url(new Uint8Array(await local.blob.arrayBuffer()))});}
     const intent=validateIntent(op,attachments),name=mailboxName('up',pair.pairId,op.op_id),existing=await transport.read(name);

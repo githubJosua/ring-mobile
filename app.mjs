@@ -1,10 +1,12 @@
 import {openStore} from './store.mjs';
 import {attachmentRecords,describeOperation,limits} from './model.mjs';
 import {connected,disconnect,startGoogleSignIn,syncPending} from './gdrive.mjs';
+import {makeStoredPairing} from './sync-protocol.mjs';
 
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 let store, tasks=[], outbox=[], selectedFiles=[], filter='open', editedTask=null, refreshGeneration=0;
+let savedPairing=null;
 let toastTimer, installPrompt, persistenceRequested=false, mediaStream, recorder, recordingTimer, recordingStarting=false;
 const views=['door','tasks','memory','outbox'];
 const dateFormat=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
@@ -24,6 +26,7 @@ function requireStore(){if(!store)throw new Error('Local storage is not availabl
 function navigate(view,updateHash=true){
   if(!views.includes(view))view='door';
   activeView=view;
+  if(view==='outbox'&&store&&!connected())showSyncConnection();
   for(const name of views)$('view-'+name).hidden=name!==view;
   for(const button of document.querySelectorAll('[data-view]')){
     if(button.dataset.view===view)button.setAttribute('aria-current','page');
@@ -310,18 +313,27 @@ window.addEventListener('appinstalled',()=>{$('install').hidden=true;void checkP
 
 function showSyncConnection(){
   const signedIn=connected();$('sync-connected').hidden=!signedIn;$('sync-signin').hidden=signedIn;
-  $('sync-state').textContent=signedIn?'Google Drive connected. Pair this device and sync synthetic test data.':'Google Drive is not connected yet. Changes will stay here until synchronization is enabled.';
+  $('sync-pair-field').hidden=!!savedPairing;$('sync-paired').hidden=!savedPairing;$('sync-forget').hidden=!savedPairing;
+  $('sync-signin').textContent=savedPairing?'Reconnect Google Drive':'Connect Google Drive';
+  $('sync-state').textContent=signedIn?(savedPairing?'Google Drive connected. Device pairing saved.':'Google Drive connected. Pair this device and sync synthetic test data.'):(savedPairing?'Device pairing saved. Reconnect Google Drive when you want to sync.':'Google Drive is not connected yet. Changes will stay here until synchronization is enabled.');
   if(signedIn)$('sync-settings').open=true;
 }
 $('sync-signin').addEventListener('click',async()=>{
   try{await startGoogleSignIn($('sync-client').value.trim());showSyncConnection();}catch(error){fail(error);}
 });
 $('sync-disconnect').addEventListener('click',()=>{disconnect();$('sync-pair').value='';$('sync-pilot-consent').checked=false;showSyncConnection();});
+$('sync-forget').addEventListener('click',async()=>{
+  if($('sync-now').disabled||!savedPairing||!confirm('Forget this device pairing? Your queue stays on this phone. You will need the same desktop pairing token to sync again.'))return;
+  try{await requireStore().forgetPairing();savedPairing=null;$('sync-pair').value='';showSyncConnection();}catch(error){fail(error);}
+});
 $('sync-now').addEventListener('click',async()=>{
+  if(!connected()){showSyncConnection();return;}
   if(!$('sync-pilot-consent').checked){notify('Confirm that your queued items are synthetic test data.',true);return;}
   const button=$('sync-now');if(button.disabled)return;button.disabled=true;button.textContent='Syncing…';$('sync-disconnect').disabled=true;
   try{
-    const {sent,accepted,waiting}=await syncPending(requireStore(),$('sync-pair').value);
+    const local=requireStore(),pair=savedPairing??await makeStoredPairing($('sync-pair').value);
+    const {sent,accepted,waiting}=await syncPending(local,pair);
+    if(!savedPairing){await local.savePairing(pair);savedPairing=pair;$('sync-pair').value='';showSyncConnection();}
     $('sync-state').textContent=`${sent} sent, ${waiting} waiting, ${accepted} accepted by desktop. Sent entries stay queued until a verified receipt returns.`;
     await changed(`${accepted} accepted · ${sent} sent`);
   }catch(error){fail(error);if(!connected())showSyncConnection();}
@@ -330,7 +342,9 @@ $('sync-now').addEventListener('click',async()=>{
 
 async function boot(){
   try{
-    store=await openStore();await refresh();document.documentElement.dataset.ready='true';
+    store=await openStore();
+    try{savedPairing=await store.getPairing();}catch{notify('Could not load the saved pairing. Your queue is unchanged.',true);}
+    await refresh();showSyncConnection();document.documentElement.dataset.ready='true';
     void checkPersistence();
   }catch(error){
     $('status-link').dataset.error='true';$('status-text').textContent='Storage unavailable';
@@ -343,4 +357,5 @@ async function boot(){
     await navigator.serviceWorker.ready;$('offline-status').textContent='Offline access ready';
   }catch{$('offline-status').textContent='Offline app not ready';}
 }
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&store&&!connected())showSyncConnection();});
 void boot();

@@ -26,6 +26,16 @@ export function parsePairing(token){
   const pair={pairId:parts[1],key:parts[2]};validatePair(pair);return pair;
 }
 function validatePair(pair){if(!isObject(pair)||!isId(pair.pairId)||unbase64url(pair.key,32).length!==32)fail();}
+// Persist only a non-exportable Web Crypto key, never the original token text.
+// IndexedDB is origin-scoped, not a hardware-backed or cross-app boundary.
+export function validateStoredPairing(pair){
+  if(!isObject(pair)||!isId(pair.pairId)||!(pair.key instanceof CryptoKey)||pair.key.type!=='secret'||pair.key.extractable||pair.key.algorithm.name!=='HKDF'||pair.key.usages.length!==1||pair.key.usages[0]!=='deriveKey')fail();
+  return pair;
+}
+export async function makeStoredPairing(token){
+  const pair=parsePairing(token);
+  return {pairId:pair.pairId,key:await crypto.subtle.importKey('raw',unbase64url(pair.key,32),'HKDF',false,['deriveKey'])};
+}
 function header(direction,pairId,deviceId,opId){
   if(!['up','ack'].includes(direction))fail();
   return {v:1,direction,pairId:requireId(pairId),deviceId:requireId(deviceId),opId:requireId(opId)};
@@ -35,7 +45,9 @@ export function mailboxName(direction,pairId,opId){
 }
 export const mailboxNamePattern=/^ring-(up|ack)-([0-9a-f-]{36})-([0-9a-f-]{36})\.json$/;
 async function keyFor(pair,direction,usage){
-  validatePair(pair);const material=await crypto.subtle.importKey('raw',unbase64url(pair.key,32),'HKDF',false,['deriveKey']);
+  let material;
+  if(typeof pair?.key==='string'){validatePair(pair);material=await crypto.subtle.importKey('raw',unbase64url(pair.key,32),'HKDF',false,['deriveKey']);}
+  else material=validateStoredPairing(pair).key;
   return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:encoder.encode(pair.pairId),info:encoder.encode('RING mailbox v1 '+direction)},material,{name:'AES-GCM',length:256},false,[usage]);
 }
 function aad(h){return encoder.encode(JSON.stringify([h.v,h.direction,h.pairId,h.deviceId,h.opId]));}

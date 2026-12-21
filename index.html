@@ -78,12 +78,14 @@
           <p>Test data only. The pilot sends encrypted captures to a paired desktop inbox; it does not yet apply them to your vault.</p>
           <label class="context-field"><span>App client ID</span><input id="sync-client" value="313542881985-u8p489lnilcr74abkrtn1rdtj76qkq4r.apps.googleusercontent.com" placeholder="Google OAuth client ID" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
           <button id="sync-signin" type="button" class="secondary">Connect Google Drive</button>
+          <p id="sync-paired" hidden>Pairing saved on this device. You only need to reconnect Google Drive.</p>
           <div id="sync-connected" hidden>
-            <label class="context-field"><span>Pairing token</span><input id="sync-pair" type="password" placeholder="From your desktop" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+            <label id="sync-pair-field" class="context-field"><span>One-time pairing token</span><input id="sync-pair" type="password" placeholder="From your desktop" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
             <label class="pilot-ack"><input id="sync-pilot-consent" type="checkbox"> My queued items are synthetic test data.</label>
             <button id="sync-now" type="button" class="primary">Sync now</button>
             <button id="sync-disconnect" type="button" class="secondary">Disconnect</button>
           </div>
+          <button id="sync-forget" type="button" class="secondary" hidden>Forget saved pairing</button>
         </details>
       </div>
       <div id="outbox-list" class="list" aria-live="polite"></div>
