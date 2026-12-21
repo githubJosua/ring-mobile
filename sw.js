@@ -1,8 +1,8 @@
 // Cache only the public app shell. Never cache account responses or vault data.
 const scope=self.registration.scope;
 const prefix='ring-mobile-shell:'+scope+':';
-const cacheName=prefix+'v2';
-const assets=['index.html','style.css','app.mjs','model.mjs','store.mjs','manifest.webmanifest','icon-192.png','icon-512.png']
+const cacheName=prefix+'v5';
+const assets=['index.html','style.css','app.mjs','model.mjs','store.mjs','sync-protocol.mjs','gdrive.mjs','manifest.webmanifest','icon-192.png','icon-512.png']
   .map(file=>new URL(file,scope).href);
 const shell=assets[0];
 self.addEventListener('install',event=>event.waitUntil((async()=>{

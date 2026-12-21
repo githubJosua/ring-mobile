@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#181916">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self' blob:; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'self'">
   <meta name="referrer" content="no-referrer">
   <title>RING</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png">
   <link rel="stylesheet" href="./style.css">
+  <script src="https://accounts.google.com/gsi/client" async></script>
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
@@ -68,10 +69,22 @@
     <section id="view-outbox" class="view" aria-labelledby="outbox-title" hidden>
       <div class="heading"><h1 id="outbox-title">Outbox</h1><span id="queue-total" class="queue-number">0</span></div>
       <div class="panel sync-panel">
-        <div><strong>On this device</strong><p>OneDrive is not connected yet. Changes will stay here until synchronization is enabled.</p></div>
+        <div><strong>On this device</strong><p id="sync-state">Google Drive is not connected yet. Changes will stay here until synchronization is enabled.</p></div>
         <div class="storage-line"><span id="offline-status">Preparing offline access…</span><span id="persist-status">Storage not checked</span></div>
         <button id="install" class="secondary" type="button" hidden>Install RING</button>
         <p class="warning">Do not clear this app's storage before your changes are synchronized.</p>
+        <details id="sync-settings" class="sync-settings">
+          <summary>Google Drive pilot setup</summary>
+          <p>Test data only. The pilot sends encrypted captures to a paired desktop inbox; it does not yet apply them to your vault.</p>
+          <label class="context-field"><span>App client ID</span><input id="sync-client" value="313542881985-u8p489lnilcr74abkrtn1rdtj76qkq4r.apps.googleusercontent.com" placeholder="Google OAuth client ID" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+          <button id="sync-signin" type="button" class="secondary">Connect Google Drive</button>
+          <div id="sync-connected" hidden>
+            <label class="context-field"><span>Pairing token</span><input id="sync-pair" type="password" placeholder="From your desktop" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+            <label class="pilot-ack"><input id="sync-pilot-consent" type="checkbox"> My queued items are synthetic test data.</label>
+            <button id="sync-now" type="button" class="primary">Sync now</button>
+            <button id="sync-disconnect" type="button" class="secondary">Disconnect</button>
+          </div>
+        </details>
       </div>
       <div id="outbox-list" class="list" aria-live="polite"></div>
     </section>

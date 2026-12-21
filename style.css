@@ -80,6 +80,11 @@ textarea::placeholder,input::placeholder{color:#92988a;opacity:1}
 .sync-panel p{font-size:13px;color:var(--dim);line-height:1.5;margin-top:4px}
 .storage-line{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;font-size:11px;color:var(--dim);border-top:1px solid var(--line);padding-top:10px}
 .sync-panel p.warning{font-size:12px;color:var(--accent);margin-top:0}
+.sync-settings{border-top:1px solid var(--line);padding-top:10px;font-size:13px}
+.sync-settings summary{cursor:pointer;color:var(--dim);padding:4px 0}
+.sync-settings button{margin-top:10px;min-height:40px}
+.pilot-ack{display:flex;align-items:center;gap:8px;margin-top:12px;color:var(--dim);font-size:12px}
+.pilot-ack input{flex:none}
 .tabbar{position:fixed;bottom:0;left:0;right:0;z-index:5;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--panel);border-top:1px solid var(--line);padding:5px 9px calc(5px + var(--safe-bottom));gap:5px}
 .tabbar button{min-width:0;min-height:61px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px;border-radius:10px;color:var(--dim)}
 .tabbar button[aria-current=page]{background:var(--pale);color:var(--ink)}

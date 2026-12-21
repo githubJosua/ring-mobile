@@ -1,5 +1,6 @@
 import {openStore} from './store.mjs';
 import {attachmentRecords,describeOperation,limits} from './model.mjs';
+import {connected,disconnect,startGoogleSignIn,syncPending} from './gdrive.mjs';
 
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
@@ -307,6 +308,26 @@ $('install').addEventListener('click',async()=>{
 });
 window.addEventListener('appinstalled',()=>{$('install').hidden=true;void checkPersistence(true);});
 
+function showSyncConnection(){
+  const signedIn=connected();$('sync-connected').hidden=!signedIn;$('sync-signin').hidden=signedIn;
+  $('sync-state').textContent=signedIn?'Google Drive connected. Pair this device and sync synthetic test data.':'Google Drive is not connected yet. Changes will stay here until synchronization is enabled.';
+  if(signedIn)$('sync-settings').open=true;
+}
+$('sync-signin').addEventListener('click',async()=>{
+  try{await startGoogleSignIn($('sync-client').value.trim());showSyncConnection();}catch(error){fail(error);}
+});
+$('sync-disconnect').addEventListener('click',()=>{disconnect();$('sync-pair').value='';$('sync-pilot-consent').checked=false;showSyncConnection();});
+$('sync-now').addEventListener('click',async()=>{
+  if(!$('sync-pilot-consent').checked){notify('Confirm that your queued items are synthetic test data.',true);return;}
+  const button=$('sync-now');if(button.disabled)return;button.disabled=true;button.textContent='Syncing…';$('sync-disconnect').disabled=true;
+  try{
+    const {sent,accepted,waiting}=await syncPending(requireStore(),$('sync-pair').value);
+    $('sync-state').textContent=`${sent} sent, ${waiting} waiting, ${accepted} accepted by desktop. Sent entries stay queued until a verified receipt returns.`;
+    await changed(`${accepted} accepted · ${sent} sent`);
+  }catch(error){fail(error);if(!connected())showSyncConnection();}
+  finally{button.disabled=false;button.textContent='Sync now';$('sync-disconnect').disabled=false;}
+});
+
 async function boot(){
   try{
     store=await openStore();await refresh();document.documentElement.dataset.ready='true';
@@ -315,6 +336,7 @@ async function boot(){
     $('status-link').dataset.error='true';$('status-text').textContent='Storage unavailable';
     fail(error);document.documentElement.dataset.ready='error';
   }
+  showSyncConnection();
   try{
     if(!('serviceWorker' in navigator))throw new Error('Offline shell unavailable.');
     await navigator.serviceWorker.register('./sw.js');

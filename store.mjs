@@ -115,6 +115,17 @@ export async function openStore({name=databaseName(),factory=globalThis.indexedD
   const listOutbox=()=>transaction(['outbox'],'readonly',async tx=>(await request(tx.objectStore('outbox').index('sequence').getAll()))
     .filter(op=>op.state==='pending'));
   const getAttachment=id=>transaction(['attachments'],'readonly',tx=>request(tx.objectStore('attachments').get(id)));
+  async function acceptOperation(id,deviceId){
+    return transaction(['outbox'],'readwrite',async tx=>{
+      const box=tx.objectStore('outbox'),op=await request(box.get(id));
+      if(!op||op.device_id!==deviceId)throw new Error('Receipt does not match a local operation.');
+      if(op.state==='accepted')return;
+      if(op.state!=='pending')throw new Error('Unexpected local operation state.');
+      // Keep the operation and all attachments. Only a verified desktop
+      // receipt changes the pending status; never delete from the local DB.
+      await request(box.put({...op,state:'accepted',accepted_at:now()}));
+    });
+  }
   return {saveCapture,remember,createTask,updateTask:(id,fields,expectedOp)=>changeTask(id,fields,expectedOp),
-    archiveTask:(id,expectedOp)=>changeTask(id,{},expectedOp,true),listTasks,listOutbox,getAttachment,close:()=>db.close()};
+    archiveTask:(id,expectedOp)=>changeTask(id,{},expectedOp,true),listTasks,listOutbox,getAttachment,acceptOperation,close:()=>db.close()};
 }
