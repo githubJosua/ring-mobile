@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#181916">
+  <meta name="theme-color" content="#090b0d">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self' blob:; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'self'">
   <meta name="referrer" content="no-referrer">
   <title>RING</title>
@@ -24,10 +24,17 @@
   <main id="main">
     <section id="view-door" class="view" aria-labelledby="door-title">
       <div class="heading"><h1 id="door-title">DOOR</h1><time id="today"></time></div>
+      <details class="room-panel" id="room-panel" open>
+        <summary>Project rings</summary>
+        <div class="room-bar"><button id="room-mode" hidden type="button">List</button><button type="button" id="room-load">Load rooms</button></div>
+        <div id="room-map"></div>
+        <p id="room-message" role="status">Get room and project names from your paired desktop.</p>
+      </details>
+      <datalist id="room-options"></datalist>
       <form id="capture-form" class="panel composer">
         <label class="sr-only" for="capture-body">Capture your thought</label>
         <textarea id="capture-body" name="body" placeholder="What's on your mind?" rows="6" maxlength="64000"></textarea>
-        <label class="context-field"><span>Project / room</span><input id="capture-context" name="context" placeholder="Optional" maxlength="240" autocomplete="off"></label>
+        <label class="context-field"><span>Project / room</span><input id="capture-context" name="context" list="room-options" placeholder="Optional" maxlength="240" autocomplete="off"></label>
         <div id="attachment-list" class="attachment-list" aria-live="polite"></div>
         <div class="composer-footer">
           <div class="capture-tools">
@@ -60,7 +67,7 @@
       <form id="memory-form" class="panel composer">
         <label class="sr-only" for="memory-body">What should RING remember?</label>
         <textarea id="memory-body" name="body" placeholder="What should RING remember?" rows="6" maxlength="64000" required></textarea>
-        <label class="context-field"><span>Project / room</span><input name="context" placeholder="Optional" maxlength="240" autocomplete="off"></label>
+        <label class="context-field"><span>Project / room</span><input name="context" list="room-options" placeholder="Optional" maxlength="240" autocomplete="off"></label>
         <div class="composer-footer right"><button class="primary" type="submit">Remember <span aria-hidden="true">↗</span></button></div>
       </form>
       <div class="section-heading"><h2>Recent memories</h2></div>
@@ -111,7 +118,7 @@
       <div class="dialog-heading"><h2 id="task-dialog-title">New task</h2><button class="icon-button cancel-dialog" type="button" aria-label="Close">×</button></div>
       <label class="field">Title<input name="title" maxlength="240" required autocomplete="off"></label>
       <label class="field">Details<textarea name="details" rows="3" maxlength="16000"></textarea></label>
-      <label class="field">Project / room<input name="context" maxlength="240" placeholder="Optional" autocomplete="off"></label>
+      <label class="field">Project / room<input name="context" list="room-options" maxlength="240" placeholder="Optional" autocomplete="off"></label>
       <div class="field-row">
         <label class="field">Due date<input type="date" name="due"></label>
         <label class="field">Status<select name="status"><option value="open">Open</option><option value="doing">Doing</option><option value="blocked">Blocked</option><option value="done">Done</option></select></label>

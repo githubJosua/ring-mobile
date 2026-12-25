@@ -139,7 +139,27 @@ export async function openStore({name=databaseName(),factory=globalThis.indexedD
     if(previous)throw new Error('A pairing is already saved. Reopen RING to use it.');
     await request(meta.add({key:'sync-pairing',value:pair}));return pair;
   });
-  const forgetPairing=()=>transaction(['meta'],'readwrite',tx=>request(tx.objectStore('meta').delete('sync-pairing')));
+  const roomState=(pairId,action='read',response)=>transaction(['meta'],action==='read'?'readonly':'readwrite',async tx=>{
+    const meta=tx.objectStore('meta');
+    const device=(await request(meta.get('device')))?.value;
+    const current=(await request(meta.get('sync-pairing')))?.value;
+    if(current?.pairId!==pairId)throw new Error('Reopen RING to reload the pairing.');
+    const record=await request(meta.get('room-index'))||{key:'room-index',pairId};
+    if(record.pairId!==pairId)throw new Error('Room pairing changed.');
+    if(action==='request'&&!record.pending){
+      if(!device)throw new Error('Sync a capture with your desktop first.');
+      record.pending=uuid();await request(meta.put(record));
+    }
+    if(action==='save'){
+      if(!response||response.opId!==record.pending||response.deviceId!==device||response.pairId!==pairId)throw new Error('Room request changed.');
+      record.envelope=response;delete record.pending;await request(meta.put(record));
+    }
+    return {...record,device};
+  });
+  const forgetPairing=()=>transaction(['meta'],'readwrite',tx=>{
+    const meta=tx.objectStore('meta');
+    return Promise.all(['sync-pairing','room-index'].map(key=>request(meta.delete(key))));
+  });
   async function acceptOperation(id,deviceId){
     return transaction(['outbox'],'readwrite',async tx=>{
       const box=tx.objectStore('outbox'),op=await request(box.get(id));
@@ -152,5 +172,5 @@ export async function openStore({name=databaseName(),factory=globalThis.indexedD
     });
   }
   return {saveCapture,remember,createTask,updateTask:(id,fields,expectedOp)=>changeTask(id,fields,expectedOp),
-    archiveTask:(id,expectedOp)=>changeTask(id,{},expectedOp,true),listTasks,listOutbox,recentAccepted,getAttachment,acceptOperation,getPairing,savePairing,forgetPairing,close:()=>db.close()};
+    archiveTask:(id,expectedOp)=>changeTask(id,{},expectedOp,true),listTasks,listOutbox,recentAccepted,getAttachment,acceptOperation,roomState,getPairing,savePairing,forgetPairing,close:()=>db.close()};
 }

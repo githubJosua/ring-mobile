@@ -1,5 +1,5 @@
 // Google Drive pilot: per-file OAuth, no refresh token or secret in the browser.
-import {base64url,mailboxName,parsePairing,validateStoredPairing,sealIntent,openIntent,intentDigest,validateIntent,verifyReceipt} from './sync-protocol.mjs';
+import {seal,unseal,base64url,mailboxName,parsePairing,validateStoredPairing,sealIntent,openIntent,intentDigest,validateIntent,verifyReceipt} from './sync-protocol.mjs';
 const scope='https://www.googleapis.com/auth/drive.file';
 const api='https://www.googleapis.com/drive/v3/files';
 const uploadApi='https://www.googleapis.com/upload/drive/v3/files';
@@ -69,3 +69,30 @@ export async function syncWithTransport(store,token,transport){
   return {sent,accepted,waiting};
 }
 export const syncPending=(store,token)=>syncWithTransport(store,token,{read:readFile,create:createFile});
+
+// The phone creates the file so the existing drive.file grant is sufficient.
+// Keep this independent from pending captures and their acknowledgement flow.
+export async function fetchRooms(pair,device,requestId,transport={read:readFile,create:createFile}){
+  const name=mailboxName('up',pair.pairId,requestId).replace('ring-up-','ring-rooms-');
+  const remote=await transport.read(name);
+  if(!remote){
+    await transport.create(name,await seal(pair,'up',device,requestId,{kind:'room-index-v1'}));
+    return null;
+  }
+  if(remote.deviceId!==device||remote.opId!==requestId)throw new Error('Unexpected room response.');
+  if(remote.direction==='up'){
+    const request=await unseal(pair,'up',remote);
+    if(request?.kind!=='room-index-v1')throw new Error('Unexpected room request.');
+    return null;
+  }
+  await decodeRooms(pair,remote);
+  return remote;
+}
+export async function decodeRooms(pair,envelope){
+  const data=await unseal(pair,'ack',envelope);
+  const title=x=>typeof x==='string'&&x.length>0&&x.length<=240;
+  if(data?.kind!=='room-index-v1'||!Number.isFinite(Date.parse(data.at))||!Array.isArray(data.rooms)||
+    !data.rooms.every(r=>title(r?.title)&&Array.isArray(r.projects)&&r.projects.every(title)))
+    throw new Error('Invalid room directory.');
+  return data;
+}

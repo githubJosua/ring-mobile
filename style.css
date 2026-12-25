@@ -114,3 +114,42 @@ dialog form{display:grid;gap:14px}
 .entry-meta{gap:10px;flex-wrap:wrap}
 .sync-panel .pilot-ack{align-items:flex-start;line-height:1.45}
 .sync-panel .pilot-ack input{accent-color:var(--ink);margin-top:.18em}
+
+/* Mobile drafting surface. Work with one room at a time at thumb scale. */
+:root{--paper:#090b0d;--panel:#101214;--ink:#f1f3f6;--dim:#adb2b9;--line:#34383d;--pale:#21252a;--button:#e7e9eb;--on-button:#101214;--mono:Consolas,monospace}
+body{background-image:linear-gradient(#ffffff06 1px,transparent 1px),linear-gradient(90deg,#ffffff06 1px,transparent 1px);background-size:56px 56px}
+.panel,.entry,.primary,.secondary,.filters button,.tabbar button,dialog,.field input,.field select,.field textarea{border-radius:3px}
+.brand img,.mini-hub{filter:grayscale(1)}
+.heading{margin:0 0 16px}
+h1{font-size:26px;font-weight:350;letter-spacing:.08em}
+.heading time,.section-heading h2,.room-panel summary,.room-bar,.room-path{font:11px/1.35 var(--mono);text-transform:uppercase;letter-spacing:.08em}
+.room-panel{position:relative;background:var(--paper);border:1px solid #454950;margin-bottom:14px}
+.room-panel summary{padding:15px 10px;cursor:pointer;min-height:46px;background:var(--panel)}
+.room-bar{position:absolute;top:0;right:4px;display:flex;align-items:center}
+.room-bar button,.room-path button{min-height:44px;min-width:44px;padding:0 9px;color:#e1e4e7}
+.room-bar button:active,.room-path button:active,.room-row:active{background:var(--pale)}
+#room-message,.room-hint{color:var(--dim);font:11px/1.4 var(--mono);padding:9px 12px;text-align:center}
+#room-message{border-top:1px solid var(--line);text-align:left}
+.room-path{display:flex;align-items:center;padding:0 5px;min-height:35px;gap:3px;color:var(--dim);border-top:1px solid var(--line)}
+.room-path>:first-child{margin-right:auto}
+.room-path>span:first-child{padding-left:7px}
+.room-path .current-room{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;text-align:left;min-width:0}
+.room-path button:first-child{white-space:nowrap}
+#room-map{background-image:radial-gradient(#ffffff19 .7px,transparent 1px);background-size:18px 18px;max-height:65dvh;overflow:auto}
+.mini-ring{position:relative;width:min(100%,365px);aspect-ratio:320/300;margin:auto}
+.mini-ring svg{position:absolute;inset:0;width:100%;height:100%;stroke:#555b63;stroke-width:.7;fill:none}
+.mini-ring .spoke{stroke:#a7acb1;stroke-width:1}
+.mini-ring .junction{fill:#f2f3f6;stroke:var(--paper)}
+.mini-ring button{position:absolute;transform:translate(-50%,-50%);min-height:46px;display:grid;place-content:center;justify-items:center;gap:3px;padding:0}
+.mini-hub{left:50%;top:50%;width:19%;aspect-ratio:1;border-radius:50%;outline:1px dotted #b4b9c1;outline-offset:5px;border:1px solid #b4b9c1;background:var(--paper);font:12px var(--mono);letter-spacing:.16em}
+.mini-node{width:33%;grid-template-columns:minmax(0,1fr)}
+.mini-node.project{width:27%}
+.mini-node strong,.mini-node small{background:var(--paper);max-width:100%;padding:1px 3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:14px/1.25 Arial,sans-serif}
+.mini-node small{font:10px var(--mono);color:var(--dim)}
+.mini-node i{width:13px;height:13px;border-radius:50%;background:white;border:3px solid var(--paper);outline:1px solid white;box-shadow:0 0 0 5px #ffffff12}
+.mini-node.project i{border-radius:0;transform:rotate(45deg);width:11px;height:11px}
+.mini-node:active i{box-shadow:0 0 0 8px #ffffff50}
+.room-row{display:block;width:100%;padding:10px 14px;text-align:left;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.room-row.child{padding-left:32px;color:var(--dim);font-size:14px}
+#view-door textarea{min-height:88px;height:100px}
+@media(max-width:360px){.room-bar button{padding-inline:5px}.room-panel summary{letter-spacing:.03em}.mini-node strong{font-size:12px}}

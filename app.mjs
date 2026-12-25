@@ -1,6 +1,6 @@
 import {openStore} from './store.mjs';
 import {attachmentRecords,describeOperation,limits} from './model.mjs';
-import {connected,disconnect,startGoogleSignIn,syncPending} from './gdrive.mjs';
+import {fetchRooms,decodeRooms,connected,disconnect,startGoogleSignIn,syncPending} from './gdrive.mjs';
 import {makeStoredPairing} from './sync-protocol.mjs';
 
 const $=id=>document.getElementById(id);
@@ -330,6 +330,124 @@ $('install').addEventListener('click',async()=>{
 });
 window.addEventListener('appinstalled',()=>{$('install').hidden=true;void checkPersistence(true);});
 
+// A compact, one-branch-at-a-time view. Labels are text nodes, never HTML.
+let directory=null,pendingRooms=false,roomBusy=false,roomIndex=-1,roomPage=0,projectPage=0,listing=false;
+function roomButton(label,run,cls=''){
+  const b=el('button',cls,label);b.type='button';b.addEventListener('click',run);return b;
+}
+function useContext(name){
+  $('capture-context').value=name;
+  $('capture-body').focus();
+  $('capture-form').scrollIntoView({block:'nearest'});
+}
+function roomView(){
+  const box=$('room-map'),rooms=directory?.rooms||[],room=rooms[roomIndex];
+  const load=$('room-load');
+  load.textContent=pendingRooms?'Check now':directory?'Refresh':'Load rooms';
+  load.disabled=roomBusy;
+  $('room-message').textContent=pendingRooms?'Waiting for desktop RING. Keep it open and check again.':
+    directory?(rooms.length?'Updated '+formatTime(directory.at):'No rooms yet.'):'Get room and project names from your paired desktop.';
+  $('room-mode').hidden=!rooms.length;
+  $('room-mode').textContent=listing?'Rings':'List';
+  box.replaceChildren();
+  if(!rooms.length)return;
+  const choose=i=>{roomIndex=i;projectPage=0;roomView();};
+  if(listing){
+    for(const r of rooms){
+      box.append(roomButton(r.title,()=>useContext(r.title),'room-row'));
+      for(const name of r.projects)box.append(roomButton(name,()=>useContext(name),'room-row child'));
+    }
+    return;
+  }
+  const page=room?projectPage:roomPage,limit=room?6:4,items=room?room.projects:rooms;
+  const visible=items.slice(page*limit,(page+1)*limit),pages=Math.ceil(items.length/limit);
+  const head=el('div','room-path');
+  if(room)head.append(roomButton('‹ Rooms',()=>choose(-1)),roomButton(room.title+' ↗',()=>useContext(room.title),'current-room'));
+  else head.append(el('span','',rooms.length+' rooms · '+rooms.reduce((n,r)=>n+r.projects.length,0)+' projects'));
+  if(pages>1){
+    const step=delta=>{if(room)projectPage+=delta;else roomPage+=delta;roomView();};
+    const prev=roomButton('‹',()=>step(-1)),next=roomButton('›',()=>step(1));
+    prev.disabled=!page;next.disabled=page===pages-1;
+    prev.setAttribute('aria-label','Previous group');next.setAttribute('aria-label','Next group');
+    head.append(prev,el('span','',(page+1)+'/'+pages),next);
+  }
+  const plot=el('div','mini-ring');
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','-160 -150 320 300');svg.setAttribute('aria-hidden','true');
+  const draw=(tag,attrs)=>{
+    const shape=document.createElementNS(svg.namespaceURI,tag);
+    for(const [key,value] of Object.entries(attrs))shape.setAttribute(key,value);
+    svg.append(shape);
+  };
+  for(const r of [77,116]){
+    draw('circle',{r});
+    draw('circle',{r:r+4,'stroke-width':2,'stroke-dasharray':'1 6'});
+  }
+  plot.append(svg);
+  const hub=roomButton('RING',()=>room?choose(-1):$('room-panel').open=false,'mini-hub');
+  hub.setAttribute('aria-label',room?'All rooms':'Collapse rings');
+  plot.append(hub);
+  if(room){
+    draw('line',{x2:0,y2:-77,class:'spoke'});
+    draw('circle',{cx:0,cy:-77,r:5,class:'junction'});
+  }
+  visible.forEach((item,i)=>{
+    const angle=2*Math.PI*i/visible.length-Math.PI/2,r=room?116:85;
+    const x=Math.cos(angle)*r,y=Math.sin(angle)*r;
+    if(room){
+      const delta=angle+Math.PI/2;
+      const arc=i?' A96 96 0 0 '+(delta<=Math.PI?1:0)+' '+Math.cos(angle)*96+' '+Math.sin(angle)*96:'';
+      draw('path',{d:'M0 -77 V-96'+arc+' L'+x+' '+y,class:'spoke'});
+    }else draw('line',{x2:x,y2:y,class:'spoke'});
+    const label=room?item:item.title;
+    const b=roomButton('',()=>room?useContext(label):choose(page*limit+i),'mini-node'+(room?' project':''));
+    b.title=label;b.setAttribute('aria-label',room?'Use '+label+' for capture':label+' · '+item.projects.length+' projects');
+    b.append(el('i'),el('strong','',label));
+    if(!room)b.append(el('small','',String(item.projects.length).padStart(2,'0')));
+    b.style.left=(50+x/3.2)+'%';b.style.top='calc('+(50+y/3)+'% + '+(room?12:19)+'px)';
+    plot.append(b);
+  });
+  box.append(head,plot,el('p','room-hint',room?(items.length?'Tap a project to label your capture.':'No projects. Tap the room name to use it.'):'Tap a room to see its projects.'));
+}
+function applyDirectory(data){
+  directory=data;roomIndex=-1;roomPage=projectPage=0;
+  const names=new Set((data?.rooms||[]).flatMap(r=>[r.title,...r.projects]));
+  $('room-options').replaceChildren(...Array.from(names,name=>{const o=el('option');o.value=name;return o;}));
+  roomView();
+}
+async function loadRooms(manual=false){
+  if(roomBusy||(!manual&&!pendingRooms))return;
+  if(!savedPairing||!connected()){
+    if(manual){navigate('outbox');showSyncConnection();notify('Connect and sync first, then return to DOOR and load rooms.');}
+    return;
+  }
+  const pair=savedPairing;
+  roomBusy=true;$('room-load').disabled=true;
+  try{
+    const state=await store.roomState(pair.pairId,manual?'request':'read');
+    pendingRooms=!!state.pending;
+    if(!state.pending)return;
+    const result=await fetchRooms(pair,state.device,state.pending);
+    if(!result||savedPairing!==pair)return;
+    const data=await decodeRooms(pair,result);
+    await store.roomState(pair.pairId,'save',result);
+    if(savedPairing===pair){pendingRooms=false;applyDirectory(data);$('room-panel').open=true;}
+  }catch(error){if(manual)fail(error);}
+  finally{roomBusy=false;roomView();}
+}
+$('room-load').addEventListener('click',()=>loadRooms(true));
+$('room-mode').addEventListener('click',()=>{listing=!listing;roomView();});
+$('room-panel').addEventListener('toggle',()=>{if(!store)return;try{localStorage.setItem('ring.showRooms',String($('room-panel').open));}catch{}});
+setInterval(()=>{if(!document.hidden&&navigator.onLine&&activeView==='door'&&$('room-panel').open)void loadRooms();},20000);
+async function restoreRooms(){
+  try{$('room-panel').open=localStorage.getItem('ring.showRooms')!=='false';}catch{}
+  if(!savedPairing){roomView();return;}
+  const state=await store.roomState(savedPairing.pairId);
+  pendingRooms=!!state.pending;
+  if(state.envelope)applyDirectory(await decodeRooms(savedPairing,state.envelope));
+  roomView();
+}
+
 function showSyncConnection(){
   updateStatus();const signedIn=connected();$('sync-connected').hidden=!signedIn;$('sync-signin').hidden=signedIn;
   $('sync-pair-field').hidden=!!savedPairing;$('sync-paired').hidden=!savedPairing;$('sync-forget').hidden=!savedPairing;
@@ -338,12 +456,12 @@ function showSyncConnection(){
   if(signedIn||savedPairing)$('sync-settings').open=true;
 }
 $('sync-signin').addEventListener('click',async()=>{
-  try{await startGoogleSignIn($('sync-client').value.trim());showSyncConnection();trySync();}catch(error){fail(error);}
+  try{await startGoogleSignIn($('sync-client').value.trim());showSyncConnection();trySync();void loadRooms();}catch(error){fail(error);}
 });
 $('sync-disconnect').addEventListener('click',()=>{disconnect();$('sync-pair').value='';showSyncConnection();});
 $('sync-forget').addEventListener('click',async()=>{
   if($('sync-now').disabled||!savedPairing||!confirm('Forget this device pairing? Your queue stays on this phone. You will need the same desktop pairing token to sync again.'))return;
-  try{await requireStore().forgetPairing();savedPairing=null;$('sync-pair').value='';showSyncConnection();}catch(error){fail(error);}
+  try{await requireStore().forgetPairing();savedPairing=null;pendingRooms=false;applyDirectory(null);$('sync-pair').value='';showSyncConnection();}catch(error){fail(error);}
 });
 $('sync-now').addEventListener('click',async()=>{
   if(!connected()){showSyncConnection();return;}
@@ -362,6 +480,7 @@ async function boot(){
   try{
     store=await openStore();
     try{savedPairing=await store.getPairing();}catch{notify('Could not load the saved pairing. Your queue is unchanged.',true);}
+    await restoreRooms().catch(()=>notify('Could not read rooms. Refresh the directory.',true));
     await refresh();showSyncConnection();trySync();document.documentElement.dataset.ready='true';
     void checkPersistence();
   }catch(error){
