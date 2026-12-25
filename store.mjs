@@ -14,11 +14,15 @@ function databaseName(){
 export async function openStore({name=databaseName(),factory=globalThis.indexedDB,uuid=()=>crypto.randomUUID(),now=()=>new Date().toISOString()}={}){
   if(!factory)throw new Error('This browser does not provide offline storage.');
   const db=await new Promise((resolve,reject)=>{
-    const open=factory.open(name,1);
+    const open=factory.open(name,2);
     open.onupgradeneeded=()=>{
       const d=open.result;
+      if(d.objectStoreNames.contains('outbox')){
+        open.transaction.objectStore('outbox').createIndex('byState',['state','sequence']);return;
+      }
       d.createObjectStore('meta',{keyPath:'key'});
       const outbox=d.createObjectStore('outbox',{keyPath:'op_id'});
+      outbox.createIndex('byState',['state','sequence']);
       outbox.createIndex('sequence','sequence',{unique:true});
       d.createObjectStore('tasks',{keyPath:'id'});
       const attachments=d.createObjectStore('attachments',{keyPath:'id'});
@@ -113,8 +117,18 @@ export async function openStore({name=databaseName(),factory=globalThis.indexedD
 
   const listTasks=()=>transaction(['tasks'],'readonly',async tx=>(await request(tx.objectStore('tasks').getAll()))
     .filter(task=>!task.archived).sort(taskOrder));
-  const listOutbox=()=>transaction(['outbox'],'readonly',async tx=>(await request(tx.objectStore('outbox').index('sequence').getAll()))
-    .filter(op=>op.state==='pending'));
+  const listOutbox=()=>transaction(['outbox'],'readonly',tx=>request(tx.objectStore('outbox').index('byState')
+    .getAll(IDBKeyRange.bound(['pending',0],['pending',Number.MAX_SAFE_INTEGER]))));
+  const recentAccepted=()=>transaction(['outbox'],'readonly',tx=>new Promise((resolve,reject)=>{
+    const items=[],cursor=tx.objectStore('outbox').index('byState').openCursor(
+      IDBKeyRange.bound(['accepted',0],['accepted',Number.MAX_SAFE_INTEGER]),'prev');
+    cursor.onerror=()=>reject(cursor.error);
+    cursor.onsuccess=()=>{
+      const row=cursor.result;
+      if(!row||items.length===30)return resolve(items.reverse());
+      items.push(row.value);row.continue();
+    };
+  }));
   const getAttachment=id=>transaction(['attachments'],'readonly',tx=>request(tx.objectStore('attachments').get(id)));
   const getPairing=()=>transaction(['meta'],'readonly',async tx=>{
     const record=await request(tx.objectStore('meta').get('sync-pairing'));
@@ -138,5 +152,5 @@ export async function openStore({name=databaseName(),factory=globalThis.indexedD
     });
   }
   return {saveCapture,remember,createTask,updateTask:(id,fields,expectedOp)=>changeTask(id,fields,expectedOp),
-    archiveTask:(id,expectedOp)=>changeTask(id,{},expectedOp,true),listTasks,listOutbox,getAttachment,acceptOperation,getPairing,savePairing,forgetPairing,close:()=>db.close()};
+    archiveTask:(id,expectedOp)=>changeTask(id,{},expectedOp,true),listTasks,listOutbox,recentAccepted,getAttachment,acceptOperation,getPairing,savePairing,forgetPairing,close:()=>db.close()};
 }

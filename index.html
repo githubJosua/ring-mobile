@@ -63,25 +63,25 @@
         <label class="context-field"><span>Project / room</span><input name="context" placeholder="Optional" maxlength="240" autocomplete="off"></label>
         <div class="composer-footer right"><button class="primary" type="submit">Remember <span aria-hidden="true">↗</span></button></div>
       </form>
-      <div class="section-heading"><h2>Queued memories</h2></div>
+      <div class="section-heading"><h2>Recent memories</h2></div>
       <div id="memory-list" class="list" aria-live="polite"></div>
     </section>
     <section id="view-outbox" class="view" aria-labelledby="outbox-title" hidden>
       <div class="heading"><h1 id="outbox-title">Outbox</h1><span id="queue-total" class="queue-number">0</span></div>
       <div class="panel sync-panel">
-        <div><strong>On this device</strong><p id="sync-state">Google Drive is not connected yet. Changes will stay here until synchronization is enabled.</p></div>
+        <div><strong>On this device</strong><p id="sync-state">Checking this device…</p></div>
         <div class="storage-line"><span id="offline-status">Preparing offline access…</span><span id="persist-status">Storage not checked</span></div>
         <button id="install" class="secondary" type="button" hidden>Install RING</button>
         <p class="warning">Do not clear this app's storage before your changes are synchronized.</p>
         <details id="sync-settings" class="sync-settings">
-          <summary>Google Drive pilot setup</summary>
-          <p>Test data only. The pilot sends encrypted captures to a paired desktop inbox; it does not yet apply them to your vault.</p>
-          <label class="context-field"><span>App client ID</span><input id="sync-client" value="313542881985-u8p489lnilcr74abkrtn1rdtj76qkq4r.apps.googleusercontent.com" placeholder="Google OAuth client ID" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+          <summary>Google Drive & pairing</summary>
+          <p>Encrypted delivery to your paired laptop. Open desktop RING to file entries.</p>
+          <label hidden class="context-field"><span>App client ID</span><input id="sync-client" value="313542881985-u8p489lnilcr74abkrtn1rdtj76qkq4r.apps.googleusercontent.com" placeholder="Google OAuth client ID" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
           <button id="sync-signin" type="button" class="secondary">Connect Google Drive</button>
           <p id="sync-paired" hidden>Pairing saved on this device. You only need to reconnect Google Drive.</p>
           <div id="sync-connected" hidden>
             <label id="sync-pair-field" class="context-field"><span>One-time pairing token</span><input id="sync-pair" type="password" placeholder="From your desktop" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-            <label class="pilot-ack"><input id="sync-pilot-consent" type="checkbox"> My queued items are synthetic test data.</label>
+            <label class="pilot-ack"><input id="sync-pilot-consent" type="checkbox"> Sync automatically while RING is open and signed in.</label>
             <button id="sync-now" type="button" class="primary">Sync now</button>
             <button id="sync-disconnect" type="button" class="secondary">Disconnect</button>
           </div>

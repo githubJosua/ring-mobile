@@ -6,7 +6,18 @@ import {makeStoredPairing} from './sync-protocol.mjs';
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 let store, tasks=[], outbox=[], selectedFiles=[], filter='open', editedTask=null, refreshGeneration=0;
-let savedPairing=null;
+let savedPairing=null,acceptedItems=[];
+const autoSync=()=>$('sync-pilot-consent').checked;
+function trySync(){
+  if(!document.hidden&&store&&navigator.onLine&&savedPairing&&connected()&&autoSync()&&outbox.length)$('sync-now').click();
+}
+try{$('sync-pilot-consent').checked=localStorage.getItem('ring.autoSync')==='yes';}catch{}
+$('sync-pilot-consent').addEventListener('change',()=>{
+  try{localStorage.setItem('ring.autoSync',autoSync()?'yes':'no');}catch{}
+  trySync();
+});
+setInterval(()=>{if(!document.hidden&&store){if(!connected())showSyncConnection();else updateStatus();trySync();}},45000);
+window.addEventListener('online',trySync);
 let toastTimer, installPrompt, persistenceRequested=false, mediaStream, recorder, recordingTimer, recordingStarting=false;
 const views=['door','tasks','memory','outbox'];
 const dateFormat=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
@@ -26,6 +37,7 @@ function requireStore(){if(!store)throw new Error('Local storage is not availabl
 function navigate(view,updateHash=true){
   if(!views.includes(view))view='door';
   activeView=view;
+  if(store){if(view==='tasks')renderTasks();renderOutbox();}
   if(view==='outbox'&&store&&!connected())showSyncConnection();
   for(const name of views)$('view-'+name).hidden=name!==view;
   for(const button of document.querySelectorAll('[data-view]')){
@@ -46,7 +58,8 @@ $('today').textContent=new Intl.DateTimeFormat(undefined,{weekday:'short',month:
 function updateStatus(){
   const status=$('status-link');
   status.dataset.offline=String(!navigator.onLine);
-  $('status-text').textContent=store?(navigator.onLine?'On device':'Offline')+' · '+outbox.length+' queued':'Opening storage…';
+  const state=!navigator.onLine?'Offline':!savedPairing?'Pair device':!connected()?'Sign in':!outbox.length?'Synced':'Connected';
+  $('status-text').textContent=store?state+(outbox.length?' · '+outbox.length+' pending':''):'Opening storage…';
   $('queue-total').textContent=String(outbox.length);
   $('nav-count').textContent=outbox.length>99?'99+':String(outbox.length);
   $('nav-count').hidden=outbox.length===0;
@@ -68,7 +81,7 @@ function downloadAttachment(id){
 function renderOperation(op,compact=false){
   const {label,text}=describeOperation(op);
   const item=el('article','entry'),meta=el('div','entry-meta');
-  meta.append(el('strong','',label),el('time','',formatTime(op.occurred_at)));
+  meta.append(el('strong','',label+(op.state==='accepted'?' · Received on laptop':'')),el('time','',formatTime(op.occurred_at)));
   item.append(meta);
   const limit=compact?150:360;
   item.append(el('p','entry-text',text.length>limit?text.slice(0,limit)+'…':text));
@@ -90,11 +103,17 @@ function renderOperation(op,compact=false){
 }
 
 function renderOutbox(){
-  const recent=outbox.filter(op=>op.kind==='capture').slice(-3).reverse();
-  $('recent-captures').replaceChildren(...(recent.length?recent.map(op=>renderOperation(op,true)):[empty('No captures yet.')]));
-  const memories=outbox.filter(op=>op.kind==='remember').slice().reverse();
-  $('memory-list').replaceChildren(...(memories.length?memories.map(op=>renderOperation(op,true)):[empty('Nothing queued yet.')]));
-  $('outbox-list').replaceChildren(...(outbox.length?outbox.slice().reverse().map(op=>renderOperation(op)):[empty('Your outbox is empty.')]));
+  const timeline=[...acceptedItems,...outbox].sort((a,b)=>a.sequence-b.sequence);
+  const recent=timeline.filter(op=>op.kind==='capture').slice(-3).reverse();
+  if(activeView==='door')$('recent-captures').replaceChildren(...(recent.length?recent.map(op=>renderOperation(op,true)):[empty('No captures yet.')]));
+  const memories=timeline.filter(op=>op.kind==='remember').slice().reverse();
+  if(activeView==='memory')$('memory-list').replaceChildren(...(memories.length?memories.map(op=>renderOperation(op,true)):[empty('No recent memories.')]));
+  if(activeView==='outbox'){
+    const pending=outbox.slice().reverse().map(op=>renderOperation(op));
+    const history=acceptedItems.slice().reverse().map(op=>renderOperation(op,true));
+    $('outbox-list').replaceChildren(...(pending.length?pending:[empty('No pending items.')]),
+      ...(history.length?[el('h2','','Recently received'),...history]:[]));
+  }
   updateStatus();
 }
 
@@ -133,9 +152,9 @@ for(const button of document.querySelectorAll('[data-filter]'))button.addEventLi
 
 async function refresh(){
   const generation=++refreshGeneration;
-  const [nextTasks,nextOutbox]=await Promise.all([requireStore().listTasks(),requireStore().listOutbox()]);
+  const [nextTasks,nextOutbox,recent]=await Promise.all([requireStore().listTasks(),requireStore().listOutbox(),requireStore().recentAccepted()]);
   if(generation!==refreshGeneration)return;
-  tasks=nextTasks;outbox=nextOutbox;renderTasks();renderOutbox();
+  tasks=nextTasks;outbox=nextOutbox;acceptedItems=recent;if(activeView==='tasks')renderTasks();renderOutbox();
 }
 
 async function checkPersistence(request=false){
@@ -149,14 +168,14 @@ async function checkPersistence(request=false){
   }catch{$('persist-status').textContent='Browser-managed storage';}
 }
 
-async function changed(message){
+async function changed(message,send=true){
   // A commit is already complete before reporting success. A failed refresh
   // must not turn a successful save into an apparent failure/duplicate.
   notify(message);broadcast?.postMessage('changed');void checkPersistence(true);
-  try{await refresh();}catch{notify('Saved locally. Reopen RING to refresh the view.',true);}
+  try{await refresh();if(send)trySync();}catch{notify('Saved locally. Reopen RING to refresh the view.',true);}
 }
 broadcast?.addEventListener('message',()=>{if(store)void refresh().catch(fail);});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&store)void refresh().catch(fail);});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&store)void refresh().then(()=>{showSyncConnection();trySync();}).catch(fail);});
 
 function setBusy(form,busy){
   if(busy){
@@ -268,7 +287,7 @@ $('memory-form').addEventListener('submit',async event=>{
   ++refreshGeneration;
   outbox=[...outbox.filter(op=>op.op_id!==operation.op_id),operation].sort((a,b)=>a.sequence-b.sequence);
   renderOutbox();
-  void changed('Memory queued on this device.');
+  notify('Saved on this device.');broadcast?.postMessage('changed');void checkPersistence(true);trySync();
 });
 
 function openTask(task=null){
@@ -312,30 +331,29 @@ $('install').addEventListener('click',async()=>{
 window.addEventListener('appinstalled',()=>{$('install').hidden=true;void checkPersistence(true);});
 
 function showSyncConnection(){
-  const signedIn=connected();$('sync-connected').hidden=!signedIn;$('sync-signin').hidden=signedIn;
+  updateStatus();const signedIn=connected();$('sync-connected').hidden=!signedIn;$('sync-signin').hidden=signedIn;
   $('sync-pair-field').hidden=!!savedPairing;$('sync-paired').hidden=!savedPairing;$('sync-forget').hidden=!savedPairing;
   $('sync-signin').textContent=savedPairing?'Reconnect Google Drive':'Connect Google Drive';
-  $('sync-state').textContent=signedIn?(savedPairing?'Google Drive connected. Device pairing saved.':'Google Drive connected. Pair this device and sync synthetic test data.'):(savedPairing?'Device pairing saved. Reconnect Google Drive when you want to sync.':'Google Drive is not connected yet. Changes will stay here until synchronization is enabled.');
-  if(signedIn)$('sync-settings').open=true;
+  $('sync-state').textContent=signedIn?(savedPairing?'Google Drive connected. Device pairing saved.':'Google Drive connected. Enter your desktop pairing token once.'):(savedPairing?'Device pairing saved. Reconnect Google Drive when you want to sync.':'Pair your device to deliver saved items.');
+  if(signedIn||savedPairing)$('sync-settings').open=true;
 }
 $('sync-signin').addEventListener('click',async()=>{
-  try{await startGoogleSignIn($('sync-client').value.trim());showSyncConnection();}catch(error){fail(error);}
+  try{await startGoogleSignIn($('sync-client').value.trim());showSyncConnection();trySync();}catch(error){fail(error);}
 });
-$('sync-disconnect').addEventListener('click',()=>{disconnect();$('sync-pair').value='';$('sync-pilot-consent').checked=false;showSyncConnection();});
+$('sync-disconnect').addEventListener('click',()=>{disconnect();$('sync-pair').value='';showSyncConnection();});
 $('sync-forget').addEventListener('click',async()=>{
   if($('sync-now').disabled||!savedPairing||!confirm('Forget this device pairing? Your queue stays on this phone. You will need the same desktop pairing token to sync again.'))return;
   try{await requireStore().forgetPairing();savedPairing=null;$('sync-pair').value='';showSyncConnection();}catch(error){fail(error);}
 });
 $('sync-now').addEventListener('click',async()=>{
   if(!connected()){showSyncConnection();return;}
-  if(!$('sync-pilot-consent').checked){notify('Confirm that your queued items are synthetic test data.',true);return;}
   const button=$('sync-now');if(button.disabled)return;button.disabled=true;button.textContent='Syncing…';$('sync-disconnect').disabled=true;
   try{
     const local=requireStore(),pair=savedPairing??await makeStoredPairing($('sync-pair').value);
     const {sent,accepted,waiting}=await syncPending(local,pair);
     if(!savedPairing){await local.savePairing(pair);savedPairing=pair;$('sync-pair').value='';showSyncConnection();}
     $('sync-state').textContent=`${sent} sent, ${waiting} waiting, ${accepted} accepted by desktop. Sent entries stay queued until a verified receipt returns.`;
-    await changed(`${accepted} accepted · ${sent} sent`);
+    await changed(`${accepted} received · ${sent} sent`,false);
   }catch(error){fail(error);if(!connected())showSyncConnection();}
   finally{button.disabled=false;button.textContent='Sync now';$('sync-disconnect').disabled=false;}
 });
@@ -344,7 +362,7 @@ async function boot(){
   try{
     store=await openStore();
     try{savedPairing=await store.getPairing();}catch{notify('Could not load the saved pairing. Your queue is unchanged.',true);}
-    await refresh();showSyncConnection();document.documentElement.dataset.ready='true';
+    await refresh();showSyncConnection();trySync();document.documentElement.dataset.ready='true';
     void checkPersistence();
   }catch(error){
     $('status-link').dataset.error='true';$('status-text').textContent='Storage unavailable';

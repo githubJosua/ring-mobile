@@ -109,3 +109,8 @@ dialog form{display:grid;gap:14px}
 @media(min-width:700px){.tabbar{max-width:680px;left:50%;transform:translateX(-50%);border-left:1px solid var(--line);border-right:1px solid var(--line);border-radius:15px 15px 0 0}.topbar{padding-inline:max(20px,calc((100vw - 640px)/2))}main{padding-top:33px}}
 @media(max-width:350px){main{padding-inline:13px}.topbar{padding-inline:13px}.composer{padding:11px}.primary{padding-inline:12px}.field-row{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.view{animation:none}}
+
+.sync-settings [hidden]{display:none!important}
+.entry-meta{gap:10px;flex-wrap:wrap}
+.sync-panel .pilot-ack{align-items:flex-start;line-height:1.45}
+.sync-panel .pilot-ack input{accent-color:var(--ink);margin-top:.18em}
