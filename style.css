@@ -130,7 +130,7 @@ h1{font-size:26px;font-weight:350;letter-spacing:.08em}
 .room-bar button:active,.room-path button:active,.room-row:active{background:var(--pale)}
 #room-message,.room-hint{color:var(--dim);font:11px/1.4 var(--mono);padding:9px 12px;text-align:center}
 #room-message{border-top:1px solid var(--line);text-align:left}
-.room-path{display:flex;align-items:center;padding:0 5px;min-height:35px;gap:3px;color:var(--dim);border-top:1px solid var(--line)}
+.room-path{display:flex;align-items:center;padding:0 5px;height:45px;min-height:45px;flex-shrink:0;gap:3px;color:var(--dim);border-top:1px solid var(--line)}
 .room-path>:first-child{margin-right:auto}
 .room-path>span:first-child{padding-left:7px}
 .room-path .current-room{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;text-align:left;min-width:0}
@@ -153,3 +153,16 @@ h1{font-size:26px;font-weight:350;letter-spacing:.08em}
 .room-row.child{padding-left:32px;color:var(--dim);font-size:14px}
 #view-door textarea{min-height:88px;height:100px}
 @media(max-width:360px){.room-bar button{padding-inline:5px}.room-panel summary{letter-spacing:.03em}.mini-node strong{font-size:12px}}
+
+/* Keep markers centered on exact SVG coordinates, independently of labels. */
+#room-map:has(.mini-ring){max-height:none;overflow:hidden}
+.room-path>span:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.room-path button{flex-shrink:0}
+.room-path .current-room{flex-shrink:1}
+.room-hint{height:50px;display:flex;align-items:center;justify-content:center;padding-block:0}
+.mini-ring .mini-node{height:46px;min-height:46px;display:block;overflow:visible}
+.mini-node i{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:block}
+.mini-node.project i{transform:translate(-50%,-50%) rotate(45deg)}
+.mini-node strong,.mini-node small{position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:100%}
+.mini-node strong{top:calc(50% + 9px)}
+.mini-node small{top:calc(50% + 29px)}

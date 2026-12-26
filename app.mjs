@@ -392,11 +392,11 @@ function roomView(){
     draw('circle',{cx:0,cy:-77,r:5,class:'junction'});
   }
   visible.forEach((item,i)=>{
-    const angle=2*Math.PI*i/visible.length-Math.PI/2,r=room?116:85;
+    const angle=2*Math.PI*i/visible.length-Math.PI/2,r=room?116:77;
     const x=Math.cos(angle)*r,y=Math.sin(angle)*r;
     if(room){
       const delta=angle+Math.PI/2;
-      const arc=i?' A96 96 0 0 '+(delta<=Math.PI?1:0)+' '+Math.cos(angle)*96+' '+Math.sin(angle)*96:'';
+      const arc=i?' A96 96 0 '+(delta>Math.PI?1:0)+' 1 '+Math.cos(angle)*96+' '+Math.sin(angle)*96:'';
       draw('path',{d:'M0 -77 V-96'+arc+' L'+x+' '+y,class:'spoke'});
     }else draw('line',{x2:x,y2:y,class:'spoke'});
     const label=room?item:item.title;
@@ -404,7 +404,7 @@ function roomView(){
     b.title=label;b.setAttribute('aria-label',room?'Use '+label+' for capture':label+' · '+item.projects.length+' projects');
     b.append(el('i'),el('strong','',label));
     if(!room)b.append(el('small','',String(item.projects.length).padStart(2,'0')));
-    b.style.left=(50+x/3.2)+'%';b.style.top='calc('+(50+y/3)+'% + '+(room?12:19)+'px)';
+    b.style.left=(50+x/3.2)+'%';b.style.top=(50+y/3)+'%';
     plot.append(b);
   });
   box.append(head,plot,el('p','room-hint',room?(items.length?'Tap a project to label your capture.':'No projects. Tap the room name to use it.'):'Tap a room to see its projects.'));
