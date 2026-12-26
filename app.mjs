@@ -351,7 +351,12 @@ function roomView(){
   $('room-mode').textContent=listing?'Rings':'List';
   box.replaceChildren();
   if(!rooms.length)return;
-  const choose=i=>{roomIndex=i;projectPage=0;roomView();};
+  const choose=i=>{
+    roomIndex=i;projectPage=0;
+    // Opening a room also sets the capture context without opening the keyboard.
+    if(rooms[i])$('capture-context').value=rooms[i].title;
+    roomView();
+  };
   if(listing){
     for(const r of rooms){
       box.append(roomButton(r.title,()=>useContext(r.title),'room-row'));
@@ -407,7 +412,7 @@ function roomView(){
     b.style.left=(50+x/3.2)+'%';b.style.top=(50+y/3)+'%';
     plot.append(b);
   });
-  box.append(head,plot,el('p','room-hint',room?(items.length?'Tap a project to label your capture.':'No projects. Tap the room name to use it.'):'Tap a room to see its projects.'));
+  box.append(head,plot,el('p','room-hint',room?(items.length?'Tap a project to label your capture.':'No projects. Room selected for capture.'):'Tap a room to see its projects.'));
 }
 function applyDirectory(data){
   directory=data;roomIndex=-1;roomPage=projectPage=0;
