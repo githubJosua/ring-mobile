@@ -1,7 +1,7 @@
 // Cache only the public app shell. Never cache account responses or vault data.
 const scope=self.registration.scope;
 const prefix='ring-mobile-shell:'+scope+':';
-const cacheName=prefix+'v11';
+const cacheName=prefix+'v12';
 // './', not index.html: some hosts redirect index.html, and a redirected page cannot answer a navigation.
 const assets=['./','style.css','app.mjs','model.mjs','store.mjs','sync-protocol.mjs','gdrive.mjs','manifest.webmanifest','icon-192.png','icon-512.png']
   .map(file=>new URL(file,scope).href);

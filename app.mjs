@@ -264,12 +264,23 @@ $('capture-form').addEventListener('submit',async event=>{
   if(recorder||recordingStarting){notify('Stop recording before saving.',true);return;}
   const body=$('capture-body').value,context=$('capture-context').value,files=selectedFiles.slice();
   if(!setBusy(form,true))return;
-  try{
-    await requireStore().saveCapture({body,context,files});
-    form.reset();selectedFiles=[];renderFiles();await changed('Captured on this device.');
-  }catch(error){fail(error);}
-  finally{setBusy(form,false);}
+  const label=$('capture-submit').firstChild,normalLabel=label.textContent;
+  label.textContent='Saving… ';
+  let operation;
+  try{operation=await requireStore().saveCapture({body,context,files});form.reset();selectedFiles=[];renderFiles();}
+  catch(error){fail(error);}
+  finally{label.textContent=normalLabel;setBusy(form,false);}
+  if(operation)showSaved(operation,'Captured on this device.');
 });
+// The strict IndexedDB transaction has committed. Show its result directly,
+// without blocking the composer on a second read of the task and outbox DBs.
+// Invalidate earlier reads so they cannot temporarily hide the new entry.
+function showSaved(operation,message){
+  ++refreshGeneration;
+  outbox=[...outbox.filter(op=>op.op_id!==operation.op_id),operation].sort((a,b)=>a.sequence-b.sequence);
+  renderOutbox();
+  notify(message);broadcast?.postMessage('changed');void checkPersistence(true);trySync();
+}
 $('memory-form').addEventListener('submit',async event=>{
   event.preventDefault();const form=event.currentTarget;
   const fields={body:$('memory-body').value,context:form.elements.namedItem('context').value};
@@ -280,14 +291,7 @@ $('memory-form').addEventListener('submit',async event=>{
   try{operation=await requireStore().remember(fields);form.reset();}
   catch(error){fail(error);}
   finally{label.textContent=normalLabel;form.removeAttribute('aria-busy');setBusy(form,false);}
-  if(!operation)return;
-  // The strict IndexedDB transaction has committed. Show its result directly,
-  // without blocking the composer on a second read of the task and outbox DBs.
-  // Invalidate earlier reads so they cannot temporarily hide the new memory.
-  ++refreshGeneration;
-  outbox=[...outbox.filter(op=>op.op_id!==operation.op_id),operation].sort((a,b)=>a.sequence-b.sequence);
-  renderOutbox();
-  notify('Saved on this device.');broadcast?.postMessage('changed');void checkPersistence(true);trySync();
+  if(operation)showSaved(operation,'Saved on this device.');
 });
 
 function openTask(task=null){
