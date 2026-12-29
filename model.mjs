@@ -51,10 +51,16 @@ export function memoryPayload(text,context){
     context:textField(context??'',limits.context,'Project or room').trim()};
 }
 
+// The desktop reads the last line of a capture to know where it belongs.
+export const marker=/(?:^|\n\n)#(radar|project|task [0-9a-f-]{36})$/;
+
 export function describeOperation(operation){
   const p=operation.payload;
   switch(operation.kind){
-    case 'capture': return {label:'Capture',text:p.body||p.attachments.map(file=>file.name).join(', ')};
+    case 'capture': {
+      const to=marker.exec(p.body)?.[1]||'',text=p.body.replace(marker,'');
+      return {label:to==='radar'?'Radar':to==='project'?'Project note':to?'Task files':'Capture',text:text||p.attachments.map(file=>file.name).join(', ')};
+    }
     case 'remember': return {label:'Memory',text:p.body};
     case 'task.create': return {label:'New task',text:p.title};
     case 'task.update': return {label:'Task edit',text:p.title};

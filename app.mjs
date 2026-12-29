@@ -217,6 +217,72 @@ $('capture-form').addEventListener('paste',event=>{
   }
 });
 
+// Android's share menu posts to the service worker, which keeps the share until this page reads it.
+const destination=()=>$('capture-form').elements.namedItem('destination').value;
+const hints={
+  '':'Choose where this should go.',
+  inbox:'',
+  project:'Saved as a note in the project or room you choose.',
+  todo:'The first line becomes the task, the rest its details.',
+  memory:'RING remembers this text. Memory takes no attachments.',
+  radar:'Radar often cannot open Instagram or LinkedIn posts from a link. Attach a screenshot that shows the caption, or add a few words. ChatGPT or Claude reads the whole screenshot.'
+};
+function showDestination(){
+  const to=destination(),rooms=!!directory?.rooms?.length,pick=rooms&&(to==='project'||to==='todo');
+  const hint=to==='project'&&!rooms?'Type the exact project or room name, or use Load rooms above.':hints[to];
+  $('destination-hint').textContent=hint;$('destination-hint').hidden=!hint;
+  $('project-field').hidden=!pick;
+  $('context-field').hidden=pick||to==='radar'||to==='';
+}
+for(const input of document.querySelectorAll('[name=destination]'))input.addEventListener('change',showDestination);
+$('capture-project').addEventListener('change',event=>setContext(event.target.value));
+let sharedIn=false;
+async function receiveShare(){
+  const state=new URLSearchParams(location.search).get('shared');
+  if(!state)return;
+  history.replaceState(null,'',location.pathname+'#door');
+  navigate('door',false);
+  try{
+    const scope=new URL('./',location.href).href,cache=await caches.open('ring-mobile-share:'+scope);
+    const saved=state==='1'&&await cache.match(scope+'shared/text');
+    if(!saved)throw new Error('missing');
+    const share=await saved.json(),parts=[],images=[];
+    for(const key of ['title','text','url']){
+      const value=share[key].trim();
+      if(value&&!parts.some(part=>part.includes(value)))parts.push(value);
+    }
+    for(let i=0;i<share.files;i++){
+      const item=await cache.match(scope+'shared/'+i);
+      images.push(new File([await item.blob()],decodeURIComponent(item.headers.get('X-Name')),{type:item.headers.get('Content-Type')}));
+    }
+    if(!parts.length&&!images.length)throw new Error('empty');
+    $('capture-body').value=parts.join('\n').slice(0,limits.body-20);
+    if(images.length)addFiles(await Promise.all(images.map(forModel)));
+    // A share has no default, so nothing goes to the wrong place unnoticed.
+    for(const input of document.querySelectorAll('[name=destination]'))input.checked=false;
+    showDestination();
+    sharedIn=true;
+    for(const key of await cache.keys())await cache.delete(key);
+  }catch{notify('The shared item did not arrive. Share it again, or attach it here.',true);}
+}
+// Models read PNG, JPEG and WebP up to a few megabytes. Screenshots pass unchanged; large photos shrink.
+async function forModel(file){
+  if(!file.type.startsWith('image/'))return file;
+  const type=file.type.match(/^image\/(png|jpeg|webp)$/)?.[1];
+  if(type&&file.size<=3.5*1024*1024){
+    // Some apps share images without a file ending, which the desktop needs.
+    return /\.(png|jpe?g|webp)$/i.test(file.name)?file:new File([file],file.name+'.'+type,{type:file.type});
+  }
+  try{
+    const image=await createImageBitmap(file),scale=Math.min(1,2600/Math.max(image.width,image.height));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.round(image.width*scale);canvas.height=Math.round(image.height*scale);
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);image.close();
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
+    return blob?new File([blob],file.name.replace(/\.[^.]*$/,'')+'.jpg',{type:'image/jpeg'}):file;
+  }catch{return file;}
+}
+
 function stopRecording(){
   clearTimeout(recordingTimer);
   if(recorder&&recorder.state!=='inactive')recorder.stop();
@@ -262,15 +328,31 @@ window.addEventListener('pagehide',()=>{mediaStream?.getTracks().forEach(track=>
 $('capture-form').addEventListener('submit',async event=>{
   event.preventDefault();const form=event.currentTarget;
   if(recorder||recordingStarting){notify('Stop recording before saving.',true);return;}
-  const body=$('capture-body').value,context=$('capture-context').value,files=selectedFiles.slice();
+  const to=destination(),text=$('capture-body').value.trimEnd(),context=to==='radar'?'':$('capture-context').value.trim(),chosen=selectedFiles.slice();
+  const stop=message=>{notify(message,true);};
+  if(!to)return stop('Choose where to send this.');
+  if(to==='project'&&!context)return stop('Choose a project or room.');
+  if(to==='todo'&&!text.trim())return stop('Write what you want to do.');
+  if(to==='memory'&&chosen.length)return stop('Memory takes text only. Remove the attachments or choose another place.');
+  if(to==='radar'&&!text.trim()&&!chosen.some(file=>file.type.startsWith('image/')))return stop('Add a link, a screenshot or a few words for Radar.');
   if(!setBusy(form,true))return;
   const label=$('capture-submit').firstChild,normalLabel=label.textContent;
   label.textContent='Saving… ';
-  let operation;
-  try{operation=await requireStore().saveCapture({body,context,files});form.reset();selectedFiles=[];renderFiles();}
-  catch(error){fail(error);}
-  finally{label.textContent=normalLabel;setBusy(form,false);}
-  if(operation)showSaved(operation,'Captured on this device.');
+  let operation,task;
+  try{
+    const files=to==='radar'?await Promise.all(chosen.map(forModel)):chosen,store=requireStore();
+    if(to==='todo'){
+      const [first,...rest]=text.trim().split('\n'),title=first.trim();
+      const long=title.length>limits.title;
+      task=await store.createTask({title:long?title.slice(0,limits.title-1)+'…':title,details:(long?[title,...rest]:rest).join('\n').trim(),context},files);
+    }else if(to==='memory')operation=await store.remember({body:text,context});
+    else operation=await store.saveCapture({body:to==='inbox'?text:(text+'\n\n#'+to).trim(),context,files});
+    form.reset();$('capture-project').value='';selectedFiles=[];renderFiles();
+  }catch(error){fail(error);}
+  finally{label.textContent=normalLabel;setBusy(form,false);showDestination();}
+  const saved={project:'Saved for '+context+'.',memory:'Saved for Memory.',radar:'Saved for Radar.'}[to]||'Captured on this device.';
+  if(task)await changed('Added to To-Do.');
+  if(operation)showSaved(operation,saved+(to==='radar'&&!connected()?' Reconnect Google Drive to send it.':''));
 });
 // The strict IndexedDB transaction has committed. Show its result directly,
 // without blocking the composer on a second read of the task and outbox DBs.
@@ -335,12 +417,15 @@ $('install').addEventListener('click',async()=>{
 window.addEventListener('appinstalled',()=>{$('install').hidden=true;void checkPersistence(true);});
 
 // A compact, one-branch-at-a-time view. Labels are text nodes, never HTML.
-let directory=null,pendingRooms=false,roomBusy=false,roomIndex=-1,roomPage=0,projectPage=0,listing=false;
+let directory=null,pendingRooms=false,roomBusy=false,roomIndex=-1,roomPage=0,projectPage=0,listing=false,roomsChanged=()=>{};
 function roomButton(label,run,cls=''){
   const b=el('button',cls,label);b.type='button';b.addEventListener('click',run);return b;
 }
+function setContext(name){
+  $('capture-context').value=name;$('capture-project').value=name;
+}
 function useContext(name){
-  $('capture-context').value=name;
+  setContext(name);
   $('capture-body').focus();
   $('capture-form').scrollIntoView({block:'nearest'});
 }
@@ -358,7 +443,7 @@ function roomView(){
   const choose=i=>{
     roomIndex=i;projectPage=0;
     // Opening a room also sets the capture context without opening the keyboard.
-    if(rooms[i])$('capture-context').value=rooms[i].title;
+    if(rooms[i])setContext(rooms[i].title);
     roomView();
   };
   if(listing){
@@ -422,6 +507,15 @@ function applyDirectory(data){
   directory=data;roomIndex=-1;roomPage=projectPage=0;
   const names=new Set((data?.rooms||[]).flatMap(r=>[r.title,...r.projects]));
   $('room-options').replaceChildren(...Array.from(names,name=>{const o=el('option');o.value=name;return o;}));
+  const option=(name,label=name)=>{const o=el('option','',label);o.value=name;return o;};
+  $('capture-project').replaceChildren(option('','Choose…'),...(data?.rooms||[]).map(r=>{
+    const group=el('optgroup');group.label=r.title;
+    // "Unassigned" only groups projects without a room.
+    group.append(...(r.title==='Unassigned'?[]:[option(r.title,r.title+' (room)')]),...r.projects.map(name=>option(name)));
+    return group;
+  }));
+  $('capture-project').value=$('capture-context').value;
+  roomsChanged();
   roomView();
 }
 async function loadRooms(manual=false){
@@ -486,11 +580,16 @@ $('sync-now').addEventListener('click',async()=>{
 });
 
 async function boot(){
+  roomsChanged=showDestination;
   try{
     store=await openStore();
     try{savedPairing=await store.getPairing();}catch{notify('Could not load the saved pairing. Your queue is unchanged.',true);}
     await restoreRooms().catch(()=>notify('Could not read rooms. Refresh the directory.',true));
-    await refresh();showSyncConnection();trySync();document.documentElement.dataset.ready='true';
+    await refresh();showSyncConnection();
+    await receiveShare();
+    // The rings load above the form, so bring the shared text into view afterwards.
+    if(sharedIn)$('capture-form').scrollIntoView({block:'center'});
+    trySync();document.documentElement.dataset.ready='true';
     void checkPersistence();
   }catch(error){
     $('status-link').dataset.error='true';$('status-text').textContent='Storage unavailable';

@@ -34,7 +34,17 @@
       <form id="capture-form" class="panel composer">
         <label class="sr-only" for="capture-body">Capture your thought</label>
         <textarea id="capture-body" name="body" placeholder="What's on your mind?" rows="6" maxlength="64000"></textarea>
-        <label class="context-field"><span>Project / room</span><input id="capture-context" name="context" list="room-options" placeholder="Optional" maxlength="240" autocomplete="off"></label>
+        <fieldset class="send-to">
+          <legend>Send to</legend>
+          <label><input type="radio" name="destination" value="inbox" checked><span>Inbox</span></label>
+          <label><input type="radio" name="destination" value="project"><span>Project</span></label>
+          <label><input type="radio" name="destination" value="todo"><span>To-Do</span></label>
+          <label><input type="radio" name="destination" value="memory"><span>Memory</span></label>
+          <label><input type="radio" name="destination" value="radar"><span>Radar</span></label>
+        </fieldset>
+        <p id="destination-hint" class="muted" role="status" hidden></p>
+        <label class="context-field" id="project-field" hidden><span>Project / room</span><select id="capture-project"></select></label>
+        <label class="context-field" id="context-field"><span>Project / room</span><input id="capture-context" name="context" list="room-options" placeholder="Optional" maxlength="240" autocomplete="off"></label>
         <div id="attachment-list" class="attachment-list" aria-live="polite"></div>
         <div class="composer-footer">
           <div class="capture-tools">

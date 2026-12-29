@@ -88,12 +88,17 @@ export async function openStore({name=databaseName(),factory=globalThis.indexedD
     return transaction(['meta','outbox'],'readwrite',tx=>nextOperation(tx,{kind:'remember',payload,entityId:uuid()}));
   }
 
-  async function createTask(input){
-    const fields=normalizeTask(input),id=uuid(),time=now();
-    return transaction(['meta','outbox','tasks'],'readwrite',async tx=>{
+  // Files follow the task as their own operation, saved in the same step.
+  async function createTask(input,files=[]){
+    const fields=normalizeTask(input),id=uuid(),time=now(),attachments=attachmentRecords(files,uuid);
+    return transaction(['meta','outbox','tasks','attachments'],'readwrite',async tx=>{
       const op=await nextOperation(tx,{kind:'task.create',payload:fields,entityId:id,time});
       const task={id,...fields,created_at:time,updated_at:time,remote_revision:null,last_op_id:op.op_id,archived:false};
       await request(tx.objectStore('tasks').add(task));
+      if(attachments.length){
+        const extra=await nextOperation(tx,{kind:'capture',payload:capturePayload('#task '+id,'',attachments),entityId:uuid(),time});
+        for(const file of attachments)await request(tx.objectStore('attachments').add({...file,op_id:extra.op_id}));
+      }
       return task;
     });
   }
