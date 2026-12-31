@@ -1,6 +1,6 @@
 import {openStore} from './store.mjs';
 import {attachmentRecords,describeOperation,limits} from './model.mjs';
-import {fetchRooms,decodeRooms,connected,disconnect,startGoogleSignIn,syncPending} from './gdrive.mjs';
+import {fetchWindow,decodeWindow,fetchRooms,decodeRooms,connected,disconnect,startGoogleSignIn,syncPending} from './gdrive.mjs';
 import {makeStoredPairing} from './sync-protocol.mjs';
 
 const $=id=>document.getElementById(id);
@@ -19,7 +19,7 @@ $('sync-pilot-consent').addEventListener('change',()=>{
 setInterval(()=>{if(!document.hidden&&store){if(!connected())showSyncConnection();else updateStatus();trySync();}},45000);
 window.addEventListener('online',trySync);
 let toastTimer, installPrompt, persistenceRequested=false, mediaStream, recorder, recordingTimer, recordingStarting=false;
-const views=['door','tasks','memory','outbox'];
+const views=['door','window','tasks','memory','outbox'];
 const dateFormat=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
 const timeFormat=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const formatTime=value=>timeFormat.format(new Date(value));
@@ -38,6 +38,7 @@ function navigate(view,updateHash=true){
   if(!views.includes(view))view='door';
   activeView=view;
   if(store){if(view==='tasks')renderTasks();renderOutbox();}
+  if(view==='window'&&store){showWindow();void loadWindow();}
   if(view==='outbox'&&store&&!connected())showSyncConnection();
   for(const name of views)$('view-'+name).hidden=name!==view;
   for(const button of document.querySelectorAll('[data-view]')){
@@ -532,6 +533,79 @@ async function loadRooms(manual=false){
   }catch(error){if(manual)fail(error);}
   finally{roomBusy=false;roomView();}
 }
+let phoneEdition=null,windowPending=false,windowBusy=false;
+function showWindow(){
+  const box=$('window-body'),status=$('window-status'),button=$('window-load');
+  box.replaceChildren();
+  button.disabled=windowBusy;
+  button.textContent=windowPending?'Check now':phoneEdition?'Refresh':'Load Window';
+  status.textContent=windowPending?'Waiting for the desktop and Google Drive. Keep Window open to check automatically.':
+    !savedPairing?'Pair this phone in Outbox and send a capture first.':
+    !connected()?'Reconnect Drive in Outbox to refresh.':'Load from your paired desktop while RING is running.';
+  if(!phoneEdition)return;
+  const w=phoneEdition;
+  box.append(el('p','window-label','Desktop edition · '+w.today+' · '+formatTime(w.at)));
+  const action=(key,label)=>{
+    const b=el('button','secondary',label);b.type='button';b.disabled=windowBusy||windowPending;
+    b.onclick=()=>loadWindow(key);return b;
+  };
+  if(w.off||w.finished){
+    box.append(el('p','',w.off?'Today is off. Updates carry forward.':'You’re caught up.'),w.off?action('resume','Resume today'):action('reopen','Reopen edition'));
+    return;
+  }
+  box.append(action('off','I’m off today'));
+  if(w.issues.length)box.append(el('p','window-label',w.issues.join(' · ')));
+  function row(i){
+    const d=el('details','window-row'),heading=el('summary','',i.title);
+    heading.append(el('small','',i.meta||i.group));d.append(heading);
+    if(i.context)d.append(el('p','','AI context · '+i.context));
+    if(i.detail)d.append(el('p','',i.detail));
+    if(/^https?:\/\//i.test(i.url||'')){
+      const link=el('a','','Open source ↗');link.href=i.url;link.target='_blank';link.rel='noopener noreferrer';d.append(link);
+    }
+    return i.detail||i.context||i.url?d:el('div','window-row',i.title+' · '+(i.meta||i.group));
+  }
+  box.append(el('h2','',w.sections.length?'Essentials · ~'+w.minutes+' min':w.issues.length?'No changes in checked sources.':'Nothing new.'));
+  for(const s of w.sections)box.append(el('h3','',s.label+' · '+s.count),...s.items.map(row));
+  box.append(action('finish','I’m caught up'),el('small','','Closes the edition on desktop too, including further reading.'));
+  if(w.more.length){
+    const more=el('details','window-row');more.append(el('summary','','Further reading · '+w.more.length),...w.more.map(row));box.append(more);
+  }
+  if(w.remaining)box.append(el('p','',w.remaining+' additional items on desktop.'));
+  const bite=el('details','window-row');
+  bite.append(el('summary','','Daily discovery · '+w.discovery[0]),el('p','',w.discovery[1]));box.append(bite);
+}
+async function loadWindow(action=''){
+  if(windowBusy||(!action&&!windowPending))return;
+  if(!savedPairing||!connected()){
+    if(action){navigate('outbox');showSyncConnection();notify('Connect Google Drive first, then return to Window.');}
+    return;
+  }
+  const pair=savedPairing;
+  windowBusy=true;$('window-load').disabled=true;
+  try{
+    const state=await store.windowState(pair.pairId,action?'request':'read',{action,version:phoneEdition?.version||''});
+    if(savedPairing!==pair)return;
+    windowPending=!!state.pending;
+    if(!windowPending)return;
+    const reply=await fetchWindow(pair,state.device,state.pending,state.intent);
+    if(!reply||savedPairing!==pair)return;
+    const data=await decodeWindow(pair,reply);
+    await store.windowState(pair.pairId,'save',reply);
+    if(savedPairing===pair){phoneEdition=data;windowPending=false;}
+  }catch(error){if(action)fail(error);}
+  finally{windowBusy=false;showWindow();}
+}
+$('window-load').onclick=()=>loadWindow('read');
+setInterval(()=>{if(!document.hidden&&navigator.onLine&&activeView==='window')void loadWindow();},15000);
+async function restoreWindow(){
+  if(savedPairing){
+    const pair=savedPairing,state=await store.windowState(pair.pairId);
+    const data=state.envelope?await decodeWindow(pair,state.envelope):null;
+    if(savedPairing===pair){phoneEdition=data;windowPending=!!state.pending;}
+  }
+  showWindow();
+}
 $('room-load').addEventListener('click',()=>loadRooms(true));
 $('room-mode').addEventListener('click',()=>{listing=!listing;roomView();});
 $('room-panel').addEventListener('toggle',()=>{if(!store)return;try{localStorage.setItem('ring.showRooms',String($('room-panel').open));}catch{}});
@@ -558,7 +632,7 @@ $('sync-signin').addEventListener('click',async()=>{
 $('sync-disconnect').addEventListener('click',()=>{disconnect();$('sync-pair').value='';showSyncConnection();});
 $('sync-forget').addEventListener('click',async()=>{
   if($('sync-now').disabled||!savedPairing||!confirm('Forget this device pairing? Your queue stays on this phone. You will need the same desktop pairing token to sync again.'))return;
-  try{await requireStore().forgetPairing();savedPairing=null;pendingRooms=false;applyDirectory(null);$('sync-pair').value='';showSyncConnection();}catch(error){fail(error);}
+  try{await requireStore().forgetPairing();savedPairing=null;phoneEdition=null;windowPending=false;showWindow();pendingRooms=false;applyDirectory(null);$('sync-pair').value='';showSyncConnection();}catch(error){fail(error);}
 });
 $('sync-now').addEventListener('click',async()=>{
   if(!connected()){showSyncConnection();return;}
@@ -578,6 +652,7 @@ async function boot(){
   try{
     store=await openStore();
     try{savedPairing=await store.getPairing();}catch{notify('Could not load the saved pairing. Your queue is unchanged.',true);}
+    await restoreWindow().catch(()=>notify('Could not read Window. Refresh the edition.',true));
     await restoreRooms().catch(()=>notify('Could not read rooms. Refresh the directory.',true));
     await refresh();showSyncConnection();
     await receiveShare();

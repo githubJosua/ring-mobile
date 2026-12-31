@@ -72,6 +72,28 @@ export const syncPending=(store,token)=>syncWithTransport(store,token,{read:read
 
 // The phone creates the file so the existing drive.file grant is sufficient.
 // Keep this independent from pending captures and their acknowledgement flow.
+export async function fetchWindow(pair,device,requestId,intent,transport={read:readFile,create:createFile}){
+  const name=mailboxName('up',pair.pairId,requestId).replace('ring-up-','ring-window-');
+  const remote=await transport.read(name);
+  if(!remote){
+    await transport.create(name,await seal(pair,'up',device,requestId,{kind:'window-v1',action:intent.action,version:intent.version}));
+    return null;
+  }
+  if(remote.deviceId!==device||remote.opId!==requestId)throw Error('Unexpected Window reply.');
+  if(remote.direction==='up'){
+    const request=await unseal(pair,'up',remote);
+    if(request?.kind!=='window-v1'||request.action!==intent.action||request.version!==intent.version)throw Error('Window request changed.');
+    return null;
+  }
+  await decodeWindow(pair,remote);
+  return remote;
+}
+export async function decodeWindow(pair,envelope){
+  const data=await unseal(pair,'ack',envelope),w=data?.edition;
+  if(data?.kind!=='window-v1'||!w||typeof w.version!=='string'||!Number.isFinite(w.at)||!Array.isArray(w.issues)||
+    (!w.off&&!w.finished&&(!Array.isArray(w.sections)||!Array.isArray(w.more)||!Array.isArray(w.discovery))))throw Error('Invalid Window edition.');
+  return w;
+}
 export async function fetchRooms(pair,device,requestId,transport={read:readFile,create:createFile}){
   const name=mailboxName('up',pair.pairId,requestId).replace('ring-up-','ring-rooms-');
   const remote=await transport.read(name);
