@@ -1,7 +1,7 @@
 // Cache only the public app shell. Never cache account responses or vault data.
 const scope=self.registration.scope;
 const prefix='ring-mobile-shell:'+scope+':';
-const cacheName=prefix+'v15';
+const cacheName=prefix+'v16';
 // Holds one share until the page reads it. The separate name keeps it through an update.
 const shareCache='ring-mobile-share:'+scope;
 // './', not index.html: some hosts redirect index.html, and a redirected page cannot answer a navigation.

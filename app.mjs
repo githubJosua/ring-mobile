@@ -417,7 +417,7 @@ $('install').addEventListener('click',async()=>{
 window.addEventListener('appinstalled',()=>{$('install').hidden=true;void checkPersistence(true);});
 
 // A compact, one-branch-at-a-time view. Labels are text nodes, never HTML.
-let directory=null,pendingRooms=false,roomBusy=false,roomIndex=-1,roomPage=0,projectPage=0,listing=false,roomsChanged=()=>{};
+let directory=null,pendingRooms=false,roomBusy=false,roomIndex=-1,listing=false,roomsChanged=()=>{};
 function roomButton(label,run,cls=''){
   const b=el('button',cls,label);b.type='button';b.addEventListener('click',run);return b;
 }
@@ -441,7 +441,7 @@ function roomView(){
   box.replaceChildren();
   if(!rooms.length)return;
   const choose=i=>{
-    roomIndex=i;projectPage=0;
+    roomIndex=i;
     // Opening a room also sets the capture context without opening the keyboard.
     if(rooms[i])setContext(rooms[i].title);
     roomView();
@@ -453,18 +453,12 @@ function roomView(){
     }
     return;
   }
-  const page=room?projectPage:roomPage,limit=room?6:4,items=room?room.projects:rooms;
-  const visible=items.slice(page*limit,(page+1)*limit),pages=Math.ceil(items.length/limit);
+  // Everything is always shown. More items use the outer ring and narrower labels.
+  const visible=room?room.projects:rooms,items=visible,radius=room||visible.length>4?116:77;
+  const width=radius===77?33:Math.min(27,Math.max(12,radius*2*Math.sin(Math.PI/Math.max(2,visible.length))/3.2*1.3));
   const head=el('div','room-path');
   if(room)head.append(roomButton('‹ Rooms',()=>choose(-1)),roomButton(room.title+' ↗',()=>useContext(room.title),'current-room'));
   else head.append(el('span','',rooms.length+' rooms · '+rooms.reduce((n,r)=>n+r.projects.length,0)+' projects'));
-  if(pages>1){
-    const step=delta=>{if(room)projectPage+=delta;else roomPage+=delta;roomView();};
-    const prev=roomButton('‹',()=>step(-1)),next=roomButton('›',()=>step(1));
-    prev.disabled=!page;next.disabled=page===pages-1;
-    prev.setAttribute('aria-label','Previous group');next.setAttribute('aria-label','Next group');
-    head.append(prev,el('span','',(page+1)+'/'+pages),next);
-  }
   const plot=el('div','mini-ring');
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox','-160 -150 320 300');svg.setAttribute('aria-hidden','true');
@@ -486,7 +480,7 @@ function roomView(){
     draw('circle',{cx:0,cy:-77,r:5,class:'junction'});
   }
   visible.forEach((item,i)=>{
-    const angle=2*Math.PI*i/visible.length-Math.PI/2,r=room?116:77;
+    const angle=2*Math.PI*i/visible.length-Math.PI/2,r=radius;
     const x=Math.cos(angle)*r,y=Math.sin(angle)*r;
     if(room){
       const delta=angle+Math.PI/2;
@@ -494,17 +488,17 @@ function roomView(){
       draw('path',{d:'M0 -77 V-96'+arc+' L'+x+' '+y,class:'spoke'});
     }else draw('line',{x2:x,y2:y,class:'spoke'});
     const label=room?item:item.title;
-    const b=roomButton('',()=>room?useContext(label):choose(page*limit+i),'mini-node'+(room?' project':''));
+    const b=roomButton('',()=>room?useContext(label):choose(i),'mini-node'+(room?' project':''));
     b.title=label;b.setAttribute('aria-label',room?'Use '+label+' for capture':label+' · '+item.projects.length+' projects');
     b.append(el('i'),el('strong','',label));
     if(!room)b.append(el('small','',String(item.projects.length).padStart(2,'0')));
-    b.style.left=(50+x/3.2)+'%';b.style.top=(50+y/3)+'%';
+    b.style.left=(50+x/3.2)+'%';b.style.top=(50+y/3)+'%';b.style.width=width+'%';
     plot.append(b);
   });
   box.append(head,plot,el('p','room-hint',room?(items.length?'Tap a project to label your capture.':'No projects. Room selected for capture.'):'Tap a room to see its projects.'));
 }
 function applyDirectory(data){
-  directory=data;roomIndex=-1;roomPage=projectPage=0;
+  directory=data;roomIndex=-1;
   const names=new Set((data?.rooms||[]).flatMap(r=>[r.title,...r.projects]));
   $('room-options').replaceChildren(...Array.from(names,name=>{const o=el('option');o.value=name;return o;}));
   const option=(name,label=name)=>{const o=el('option','',label);o.value=name;return o;};
